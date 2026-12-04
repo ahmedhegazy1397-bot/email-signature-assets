@@ -3,9 +3,9 @@
 > **Status: UNVERIFIED on a real device.** A web search did not confirm the Message-trigger details in Apple's docs; items below are marked *documented/commonly reported* but you must confirm each on your iPhone using the test table. A website can never read your SMS inbox; only the automation on the phone sees the message that triggers it.
 
 ## Prerequisites
-- A dedicated Supabase project with `supabase/migrations/*` applied and the `ingest` function deployed (deploy with **verify_jwt = false**; auth is the device token).
+- Backend is already deployed (project `mizan`, function `ingest`, verify_jwt=false; auth is the device token).
 - In MIZAN (Phase 1 UI; until then via SQL as the owner): create a device → you get a token `mzn_…` **once**. Store it only in the Shortcut. Revoke any time.
-- Endpoint: `https://<project-ref>.supabase.co/functions/v1/ingest`
+- Endpoint (deployed): `https://rekkyvswnavruqycawhv.supabase.co/functions/v1/ingest`
 
 ## A. Automatic shortcut (Personal Automation)
 1. Shortcuts → **Automation** → **+** → **Message**.

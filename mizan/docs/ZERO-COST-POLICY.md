@@ -11,6 +11,9 @@
 | Open-source libs (vitest, typescript, @electric-sql/pglite; planned: React, Vite, Tailwind, Dexie, Decimal.js, Recharts, i18next, PDF.js, Tesseract.js, Papa Parse, ExcelJS) | dev/runtime | OSS licences (MIT/Apache/BSD — **licence check pending before each is added to the app**) | No | none | — | — | each package repo |
 | Fonts (planned) | Inter, IBM Plex Sans Arabic (OFL) | free, self-hosted | No | none | system fonts | falls back to system | — |
 
+## Current usage
+Project `mizan` (eu-central-1) on the Free org plan, alongside `stratiq` = 2/2 active free projects. Edge Function invocations are counted org-wide (500,000/month free). The org's Supabase plan was confirmed `free` via the API before creating the project.
+
 ## Rules
 1. No paid API, domain, Apple Developer, SMS/OCR/email service, or card-required trial.
 2. Never set `ANTHROPIC_API_KEY`/`OPENAI_API_KEY` (checked in this session: `ANTHROPIC_API_KEY` is **not** set).

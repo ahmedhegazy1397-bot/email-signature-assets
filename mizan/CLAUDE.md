@@ -8,7 +8,7 @@ Personal finance PWA. **Zero additional recurring cost** is non-negotiable (see 
 - Never store OTP/PIN/CVV/full card numbers/credentials; raw SMS is not persisted.
 - service-role key only inside Edge Function env. Never in client code, Shortcuts, docs or git.
 - All user tables: RLS on. Client roles read-only on financial tables; writes via SECURITY DEFINER RPCs.
-- Do NOT modify the connected Supabase project `stratiq` (unrelated app with real data). MIZAN needs its own isolated project — ask the owner before creating/applying anything remote.
+- Do NOT modify Supabase project `stratiq` (unrelated app with real data). MIZAN's project is `mizan` (ref `rekkyvswnavruqycawhv`, free plan). Org free plan allows 2 active projects — do not create more. Ask before destructive remote changes.
 - Never claim a test passed unless it was run. Label features: implemented / tested / partially tested / planned. Device behaviour is "unverified" until the owner tests it.
 - AI is optional enhancement only; never authoritative for numbers; never writes records.
 

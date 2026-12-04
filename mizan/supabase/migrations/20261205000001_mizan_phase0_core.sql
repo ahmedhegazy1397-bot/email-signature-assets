@@ -30,6 +30,7 @@ create table public.import_devices (
   created_at timestamptz not null default now()
 );
 create index import_devices_user_idx on public.import_devices (user_id);
+create index import_devices_default_account_idx on public.import_devices (default_account_id);
 
 create table public.import_events (               -- outcome codes only; never message text
   id bigint generated always as identity primary key,
@@ -83,7 +84,7 @@ create index ledger_postings_tx_idx on public.ledger_postings (transaction_id);
 create index ledger_postings_account_idx on public.ledger_postings (account_id);
 create index ledger_postings_user_idx on public.ledger_postings (user_id);
 
-create function public.mizan_assert_balanced() returns trigger language plpgsql as $$
+create function public.mizan_assert_balanced() returns trigger language plpgsql set search_path = public as $$
 begin
   if (select coalesce(sum(amount_minor),0) from public.ledger_postings where transaction_id = new.transaction_id) <> 0 then
     raise exception 'unbalanced ledger entry for transaction %', new.transaction_id using errcode = '23514';
@@ -94,7 +95,7 @@ create constraint trigger ledger_balanced after insert on public.ledger_postings
   deferrable initially deferred for each row execute function public.mizan_assert_balanced();
 
 -- Postings are append-only.
-create function public.mizan_no_mutation() returns trigger language plpgsql as $$
+create function public.mizan_no_mutation() returns trigger language plpgsql set search_path = public as $$
 begin raise exception 'ledger_postings are append-only'; end $$;
 create trigger ledger_no_update before update or delete on public.ledger_postings
   for each row execute function public.mizan_no_mutation();
