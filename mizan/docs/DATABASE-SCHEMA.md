@@ -1,0 +1,3 @@
+# Database schema (Phase 0 subset — `20261205000001_mizan_phase0_core.sql`)
+Tables: `financial_accounts`, `import_devices`, `import_events`, `transactions`, `ledger_postings`; view `account_balances` (security_invoker). Money: `bigint` minor units. Constraints: positive amounts, ISO currency, review-status enum, unique idempotency key, balanced+append-only postings (deferred constraint trigger). RLS on all; clients: select only (accounts also insert/update). Review queue = partial index on pending rows.
+Deferred to later phases (refined to avoid over-engineering): categories/merchants/rules, budgets, goals, subscriptions, debts, snapshots, notifications, advisory notes, audit_logs, exchange_rates. **Not applied to any remote database.**

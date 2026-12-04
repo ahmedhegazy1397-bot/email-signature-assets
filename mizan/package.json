@@ -1,0 +1,17 @@
+{
+  "name": "mizan",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "MIZAN | ميزان — personal finance PWA (Phase 0: ingestion PoC)",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}
