@@ -1,0 +1,102 @@
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { ArrowLeftRight, Banknote, Bike, Car, Clapperboard, Code, Coffee, CreditCard, Fuel, HeartPulse, House, Laptop, ShoppingBag, ShoppingBasket, Tag, Undo2, Utensils, Wallet, X, Zap, type LucideIcon } from 'lucide-react';
+import { usePrefs } from '../lib/store';
+
+const ICONS: Record<string, [LucideIcon, string]> = {
+  Groceries: [ShoppingBasket, '#1FA67A'], Cafes: [Coffee, '#B8860B'], 'Food Delivery': [Bike, '#E4572E'], Restaurants: [Utensils, '#E4572E'],
+  Fuel: [Fuel, '#3B82F6'], Transportation: [Car, '#3B82F6'], Utilities: [Zap, '#EAB308'], Shopping: [ShoppingBag, '#8B5CF6'], Electronics: [Laptop, '#6366F1'],
+  Healthcare: [HeartPulse, '#EC4899'], Rent: [House, '#0EA5A4'], Housing: [House, '#0EA5A4'], Entertainment: [Clapperboard, '#F97316'],
+  'Entertainment Subscriptions': [Clapperboard, '#F97316'], 'Software Subscriptions': [Code, '#6366F1'], Installments: [CreditCard, '#64748B'],
+  Salary: [Wallet, '#1FA67A'], 'Other income': [Wallet, '#1FA67A'], 'Freelance income': [Wallet, '#1FA67A'], Cash: [Banknote, '#16A34A'],
+  Transfer: [ArrowLeftRight, '#64748B'], Refund: [Undo2, '#1FA67A'], 'Credit card payment': [CreditCard, '#64748B'],
+};
+export const PALETTE = ['#1FA67A', '#D9B55E', '#3B82F6', '#8B5CF6', '#F97316', '#EC4899', '#64748B', '#0EA5A4'];
+
+export function CategoryIcon({ category, size = 44 }: { category: string | null; size?: number }) {
+  const [Icon, color] = ICONS[category ?? ''] ?? [Tag, '#64748B'];
+  return (
+    <span aria-hidden className="grid shrink-0 place-items-center rounded-2xl" style={{ width: size, height: size, background: `color-mix(in srgb, ${color} 16%, transparent)`, color }}>
+      <Icon size={size * 0.5} strokeWidth={2} />
+    </span>
+  );
+}
+
+export function Donut({ rows, total, active, onSelect, center }: { rows: Array<{ category: string; minor: number }>; total: number; active: number; onSelect: (i: number) => void; center: ReactNode }) {
+  const r = 70, c = 2 * Math.PI * r, gap = rows.length > 1 ? 4 : 0;
+  let offset = 0;
+  return (
+    <div className="relative mx-auto aspect-square w-full max-w-[260px]">
+      <svg viewBox="0 0 200 200" className="size-full -rotate-90" role="img" aria-label="Spending by category">
+        <circle cx="100" cy="100" r={r} fill="none" stroke="var(--surface-2)" strokeWidth="26" />
+        {total > 0 && rows.map((row, i) => {
+          const len = Math.max(0, (row.minor / total) * c - gap); const el = (
+            <circle key={row.category} cx="100" cy="100" r={r} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth={i === active ? 30 : 26} strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset}
+              strokeLinecap="butt" className="cursor-pointer transition-all" opacity={active === i ? 1 : 0.9} onClick={() => onSelect(i)} />); offset += (row.minor / total) * c; return el; })}
+      </svg>
+      <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">{center}</div>
+    </div>
+  );
+}
+
+export function Progress({ pct, tone = 'brand' }: { pct: number; tone?: 'brand' | 'neg' }) {
+  return (
+    <div className="hatch h-3.5 w-full overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: tone === 'neg' ? 'var(--neg)' : 'var(--brand)' }} />
+    </div>
+  );
+}
+
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const id = useId(); const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    ref.current?.querySelector<HTMLElement>('input,select,button')?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey); document.body.style.overflow = 'hidden';
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus(); };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className="rise safe-b max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-surface p-5 shadow-2xl md:max-w-md md:rounded-[28px]">
+        <div className="mb-4 flex items-center justify-between"><h2 id={id} className="text-lg font-bold">{title}</h2>
+          <button className="btn btn-ghost !min-h-10 !px-2.5" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="mb-3 block"><span className="mb-1 block text-sm font-medium text-muted">{label}</span>{children}</label>;
+}
+
+export function Empty({ text, action }: { text: string; action?: ReactNode }) {
+  return <div className="card grid place-items-center gap-3 p-8 text-center text-muted"><p>{text}</p>{action}</div>;
+}
+
+export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warn' | 'neg' | 'brand' }) {
+  const color = { muted: 'var(--muted)', warn: 'var(--warn)', neg: 'var(--neg)', brand: 'var(--brand)' }[tone];
+  return <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{children}</span>;
+}
+
+export function TxRow({ tx, accountName, onClick }: { tx: import('../lib/types').Tx; accountName?: string; onClick?: () => void }) {
+  const { t, money, locale } = usePrefs();
+  const inflow = ['income', 'refund', 'transfer_in'].includes(tx.type); const neutral = tx.type === 'transfer_in' || tx.type === 'transfer_out';
+  const cat = tx.category ?? (tx.type === 'expense' ? 'Uncategorized' : tx.type);
+  const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date((tx.occurredOn ?? tx.receivedAt.slice(0, 10)) + 'T12:00:00Z'));
+  const Wrapper = onClick ? 'button' : 'div';
+  return (
+    <Wrapper onClick={onClick} className="flex w-full items-center gap-3 py-3 text-start">
+      <CategoryIcon category={tx.category ?? (tx.type === 'cash_withdrawal' ? 'Cash' : null)} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold">{tx.merchant ?? t(tx.type === 'expense' ? 'expense' : tx.type)}</p>
+        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          <span>{t(cat)}</span><span aria-hidden>·</span><span>{date}</span>{accountName && <><span aria-hidden>·</span><span className="truncate">{accountName}</span></>}
+          {tx.status === 'pending_review' && <Badge tone="warn">{t('pending')}</Badge>}
+          {tx.possibleDuplicate && <Badge tone="neg">{t('duplicate')}</Badge>}
+        </p>
+      </div>
+      <p className={`num shrink-0 font-bold ${neutral ? 'text-muted' : inflow ? 'text-pos' : 'text-ink'}`} dir="ltr">{money(inflow ? tx.amountMinor : -tx.amountMinor, tx.currency, { sign: inflow })}</p>
+    </Wrapper>
+  );
+}

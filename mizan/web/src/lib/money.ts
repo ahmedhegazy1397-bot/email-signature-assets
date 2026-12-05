@@ -1,0 +1,21 @@
+/** Money helpers. All amounts are integer minor units (2 decimals). No floating-point arithmetic on money. */
+export function parseAmountToMinor(input: string): number | null {
+  const s = input.trim().replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g, '.').replace(/[,٬\s]/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const [i = '0', d = ''] = s.split('.');
+  const minor = Number(i) * 100 + Number(d.padEnd(2, '0'));
+  return Number.isSafeInteger(minor) && minor > 0 ? minor : null;
+}
+
+export function formatMoney(minor: number, currency: string, locale: string, opts: { sign?: boolean; bare?: boolean } = {}): string {
+  const neg = minor < 0;
+  const abs = Math.abs(minor);
+  // Split into whole/fraction as integers so formatting never depends on float division of the full value.
+  const whole = Math.trunc(abs / 100);
+  const frac = abs % 100;
+  const nf = new Intl.NumberFormat(locale, { minimumIntegerDigits: 1, useGrouping: true });
+  const nf2 = new Intl.NumberFormat(locale, { minimumIntegerDigits: 2 });
+  const dec = new Intl.NumberFormat(locale).formatToParts(1.1).find((p) => p.type === 'decimal')?.value ?? '.';
+  const sign = neg ? '-' : opts.sign ? '+' : '';
+  return `${sign}${nf.format(whole)}${dec}${nf2.format(frac)}${opts.bare ? '' : ` ${currency}`}`;
+}

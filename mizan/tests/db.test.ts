@@ -23,6 +23,7 @@ beforeAll(async () => {
     grant execute on function auth.uid() to anon, authenticated, service_role;
   `);
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000001_mizan_phase0_core.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261205000002_mizan_manual_entry_goals.sql', import.meta.url), 'utf8'));
   await db.exec(`
     insert into financial_accounts (id, user_id, name, account_type, currency, card_last4, opening_balance_minor) values
       ('11111111-1111-1111-1111-111111111111', '${USER_A}', 'Visa', 'bank', 'SAR', '1234', 100000),
@@ -132,5 +133,42 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
   it('D13 amount must be positive and currency well-formed (CHECK constraints)', async () => {
     await expect(db.exec(`insert into transactions(user_id,account_id,type,amount_minor,currency,received_at,review_status,idempotency_key,fuzzy_key) values ('${USER_A}','11111111-1111-1111-1111-111111111111','expense',-5,'SAR',now(),'validated','k1','f')`)).rejects.toThrow();
     await expect(db.exec(`insert into transactions(user_id,account_id,type,amount_minor,currency,received_at,review_status,idempotency_key,fuzzy_key) values ('${USER_A}','11111111-1111-1111-1111-111111111111','expense',5,'sar',now(),'validated','k2','f')`)).rejects.toThrow();
+  });
+
+  it('D14 manual expense posts to ledger, currency comes from the account, retry with same client_id is idempotent', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    const call = () => as(USER_A, () => db.query(`select mizan_add_manual_transaction($1::jsonb) id`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 2500, currency: 'USD', merchant: 'Cafe', category: 'Cafes', client_id: 'c-1' })])) as Promise<{ rows: Array<{ id: string }> }>;
+    const before = Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    const a = await call(); const b = await call();
+    expect(a.rows[0]!.id).toBe(b.rows[0]!.id);
+    const after = Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    expect(after).toBe(before - 2500);
+    expect((await db.query<{ c: string }>(`select currency c from transactions where id='${a.rows[0]!.id}'`)).rows[0]!.c).toBe('SAR');
+  });
+  it('D15 manual entry rejects non-positive amount, bad type, foreign account, anon', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    const bad = (o: object) => as(USER_A, () => db.query(`select mizan_add_manual_transaction($1::jsonb)`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 100, ...o })]));
+    await expect(bad({ amount_minor: 0 })).rejects.toThrow(); await expect(bad({ amount_minor: -5 })).rejects.toThrow(); await expect(bad({ type: 'transfer_in' })).rejects.toThrow();
+    await expect(as(USER_B, () => db.query(`select mizan_add_manual_transaction($1::jsonb)`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 100 })]))).rejects.toThrow();
+    await expect(as(null, () => db.query(`select mizan_add_manual_transaction('{}'::jsonb)`))).rejects.toThrow(/permission denied/);
+  });
+  it('D16 transfer moves money between own accounts atomically, is not income/expense, and nets to zero', async () => {
+    await db.exec(`insert into financial_accounts (id,user_id,name,account_type,currency,opening_balance_minor) values ('33333333-3333-3333-3333-333333333333','${USER_A}','Cash','cash','SAR',0), ('44444444-4444-4444-4444-444444444444','${USER_A}','Euro','bank','EUR',0)`);
+    const bal = async (id: string) => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${id}'`)).rows[0]!.b);
+    const [a0, c0] = [await bal('11111111-1111-1111-1111-111111111111'), await bal('33333333-3333-3333-3333-333333333333')];
+    await as(USER_A, () => db.query(`select mizan_add_transfer('11111111-1111-1111-1111-111111111111','33333333-3333-3333-3333-333333333333',1000,'t-1')`));
+    await as(USER_A, () => db.query(`select mizan_add_transfer('11111111-1111-1111-1111-111111111111','33333333-3333-3333-3333-333333333333',1000,'t-1')`)); // retry
+    expect(await bal('11111111-1111-1111-1111-111111111111')).toBe(a0 - 1000); expect(await bal('33333333-3333-3333-3333-333333333333')).toBe(c0 + 1000);
+    const legs = (await db.query<{ type: string }>(`select type from transactions where fuzzy_key like 'transfer:%' order by type`)).rows.map((r) => r.type);
+    expect(legs).toEqual(['transfer_in', 'transfer_out']);
+    await expect(as(USER_A, () => db.query(`select mizan_add_transfer('11111111-1111-1111-1111-111111111111','44444444-4444-4444-4444-444444444444',100)`))).rejects.toThrow(/cross-currency/);
+    await expect(as(USER_A, () => db.query(`select mizan_add_transfer('11111111-1111-1111-1111-111111111111','22222222-2222-2222-2222-222222222222',100)`))).rejects.toThrow();
+    const sum = (await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s; expect(sum).toBe('0');
+  });
+  it('D17 savings goals: owner CRUD works, other user sees nothing, target must be positive', async () => {
+    await as(USER_A, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','Car','SAR',1500000)`));
+    expect(((await as(USER_B, () => db.query('select * from savings_goals'))) as { rows: unknown[] }).rows).toHaveLength(0);
+    await expect(as(USER_B, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','x','SAR',100)`))).rejects.toThrow();
+    await expect(as(USER_A, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','bad','SAR',0)`))).rejects.toThrow();
   });
 });

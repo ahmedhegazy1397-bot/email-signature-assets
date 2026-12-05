@@ -1,0 +1,58 @@
+import { useState } from 'react';
+import { parseAmountToMinor } from '../lib/money';
+import { CATEGORIES } from '../lib/i18n';
+import { useData, usePrefs } from '../lib/store';
+import { Field, Sheet } from './ui';
+
+const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date());
+type Kind = 'expense' | 'income' | 'transfer';
+
+export function AddSheet({ initial = 'expense', onClose }: { initial?: Kind; onClose: () => void }) {
+  const { t } = usePrefs(); const { snap, source, run, flash } = useData();
+  const accounts = snap?.accounts ?? [];
+  const [kind, setKind] = useState<Kind>(initial);
+  const [amount, setAmount] = useState(''); const [accountId, setAccountId] = useState(accounts[0]?.id ?? ''); const [toId, setToId] = useState(accounts[1]?.id ?? '');
+  const [category, setCategory] = useState(''); const [merchant, setMerchant] = useState(''); const [date, setDate] = useState(today());
+  const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [clientId] = useState(() => crypto.randomUUID()); // retry-safe: same id => server dedupes
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setErr(null);
+    const minor = parseAmountToMinor(amount);
+    if (accounts.length === 0) return setErr(t('needAccount'));
+    if (minor === null) return setErr(t('invalidAmount'));
+    setBusy(true);
+    if (kind === 'transfer') {
+      const from = accounts.find((a) => a.id === accountId), to = accounts.find((a) => a.id === toId);
+      if (!from || !to || from.id === to.id) { setBusy(false); return setErr(t('sameAccount')); }
+      if (from.currency !== to.currency) { setBusy(false); return setErr(t('needTwo')); }
+      const ok = await run(() => source.addTransfer(from.id, to.id, minor, clientId));
+      setBusy(false); if (ok.ok) { flash('✓'); onClose(); }
+      return;
+    }
+    const ok = await run(() => source.addTx({ type: kind, accountId, amountMinor: minor, merchant: merchant.trim(), category, occurredOn: date, clientId }));
+    setBusy(false); if (ok.ok) { flash('✓'); onClose(); }
+  }
+  const cats = kind === 'income' ? CATEGORIES.filter((c) => ['Salary', 'Freelance income', 'Bonuses', 'Other income'].includes(c)) : CATEGORIES.filter((c) => !['Salary', 'Freelance income', 'Bonuses', 'Other income'].includes(c));
+  return (
+    <Sheet title={t('addTx')} onClose={onClose}>
+      <div className="mb-4 flex gap-2" role="tablist">
+        {(['expense', 'income', 'transfer'] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={kind === k} className="chip flex-1 justify-center" onClick={() => { setKind(k); setCategory(''); }}>{t(k === 'expense' ? 'addExpense' : k === 'income' ? 'addIncome' : 'transfer')}</button>)}
+      </div>
+      <form onSubmit={submit} noValidate>
+        <Field label={t('amount')}><input className="field num text-2xl font-bold" inputMode="decimal" autoComplete="off" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <Field label={kind === 'transfer' ? t('from') : t('account')}>
+          <select className="field" value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
+        {kind === 'transfer' ? (
+          <Field label={t('to')}><select className="field" value={toId} onChange={(e) => setToId(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
+        ) : (<>
+          <Field label={t('category')}><select className="field" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">—</option>{cats.map((c) => <option key={c} value={c}>{t(c)}</option>)}</select></Field>
+          <Field label={t('merchant')}><input className="field" maxLength={80} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></Field>
+          <Field label={t('date')}><input type="date" className="field" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+        </>)}
+        {err && <p role="alert" className="mb-3 text-sm font-medium text-neg">{err}</p>}
+        <div className="flex gap-2"><button className="btn btn-primary flex-1" disabled={busy}>{t('save')}</button><button type="button" className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button></div>
+      </form>
+    </Sheet>
+  );
+}

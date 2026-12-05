@@ -1,3 +1,3 @@
 # Testing
-`npm test` (vitest) · `npm run typecheck`. Last run 2026-12-04: 91/91 passed (parser 52, ingest 26, PostgreSQL/PGlite 13).
+`npm test` (vitest) · `npm run typecheck`. Last run 2026-12-05: backend 95/95 passed (parser 52, ingest 26, PostgreSQL/PGlite 17); web `lib.test.ts` 10/10 passed. Live browser E2E (Playwright vs the real `mizan` project, throwaway user, since deleted): login, wrong password, empty state, accounts, manual expense, invalid amount, token shown once, ingest validated + pending, approve, goal contribution, sign out all passed; the transfer balance check passed in one run and failed in another (test timing, DB legs verified correct) — partially tested. Real-iPhone behaviour: unverified.
 Not yet implemented: React component tests, Playwright E2E on the real app, accessibility/PWA/offline/export/backup tests, real-Supabase RLS tests, real-device iPhone tests. Do not treat these as passing.

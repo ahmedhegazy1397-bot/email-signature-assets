@@ -9,3 +9,6 @@
 8. 2026-12-04 — Owner approved a new dedicated Supabase project `mizan` (org verified on Free plan first). Edge Function deployed with `verify_jwt=false` because auth is the revocable device token. Deployed bundle is the `_shared` files flattened next to `index.ts` (only difference: import path `./ingest.ts`).
 9. 2026-12-04 — Cloud-session network: created personal environment `mizan` allowing only `rekkyvswnavruqycawhv.supabase.co` (Default environment left untouched).
 10. TODO Phase 1: add FK `user_id → auth.users(id) on delete cascade` on all user tables once Supabase Auth owner account exists (omitted in Phase 0 to allow synthetic E2E without an auth user).
+11. 2026-12-05 — Phase 1 web app in `web/` (React+TS+Vite+Tailwind 4, vite-plugin-pwa, `registerType: 'prompt'`). UI follows the owner's reference style (soft cards, donut, hatched progress, dark-green hero, bottom nav + floating add) in MIZAN colours. Arabic default RTL, English toggle, privacy mode, separate demo mode (sessionStorage).
+12. 2026-12-05 — Migration 2: manual entry + transfers + savings goals as SECURITY DEFINER RPCs (atomic ledger posts). Transfers are excluded from spending analytics.
+13. 2026-12-05 — Migration 3: DB trigger on `auth.users` refuses a second user (single-owner system). Public signup must also be disabled in the dashboard.
