@@ -18,7 +18,7 @@ export interface ParsedTransaction {
 }
 
 export type ParseFailure =
-  | { ok: false; code: 'no_amount' | 'invalid_amount' | 'unknown_type' | 'empty' };
+  | { ok: false; code: 'no_amount' | 'invalid_amount' | 'unknown_type' | 'empty' | 'declined' };
 export type ParseResult = ({ ok: true } & ParsedTransaction) | ParseFailure;
 
 // ---------- merchant dictionary (canonical, category, aliases folded) ----------
@@ -105,7 +105,10 @@ export function toMinor(numStr: string): number | null {
   return Number.isSafeInteger(minor) ? minor : null;
 }
 
-function findAmount(f: string): { raw: string; currency: string | null } | null {
+function findAmount(f: string): { raw: string; currency: string | null; includesFees?: boolean } | null {
+  // "Total due" (e.g. foreign purchase with fees) is what actually left the account.
+  const total = new RegExp(`(?:[اأإ]جمالي|total)\\s*(?:ال)?(?:مبلغ|amount)?[^:\\d\\n]{0,15}[:：]\\s*(?:(${CUR_SRC})\\s*)?${NUM}\\s*(${CUR_SRC})?`, 'i').exec(f);
+  if (total) return { raw: total[2]!, currency: currencyOf(total[1] ?? total[3] ?? ''), includesFees: true };
   const labelled = new RegExp(`(?:amount|المبلغ|مبلغ|قيمه|value)\\s*[:：]?\\s*(?:(${CUR_SRC})\\s*)?${NUM}\\s*(${CUR_SRC})?`, 'i').exec(f);
   const before = new RegExp(`(${CUR_SRC})\\s*${NUM}`, 'i').exec(f);
   const after = new RegExp(`${NUM}\\s*(${CUR_SRC})`, 'i').exec(f);
@@ -119,9 +122,9 @@ function findAmount(f: string): { raw: string; currency: string | null } | null 
 const TYPE_RULES: Array<[TxType, RegExp]> = [
   ['card_repayment', /(credit card|بطاق\w* ائتمان\w*|بطاقه ائتمان\w*).*(payment|repay|سداد)|(payment|سداد).*(credit card|بطاقه ائتمان|بطاق\w* ائتمان)|سداد بطاق/],
   ['refund', /\brefund|reversal|reversed|مرتجع|استرداد|استرجاع|اعاده مبلغ|عكس عمليه/],
-  ['cash_withdrawal', /cash withdrawal|atm withdrawal|\batm\b.*withdraw|withdraw.*\batm\b|سحب نقدي|سحب صراف|سحب من الصراف/],
-  ['transfer_in', /incoming transfer|received (?:a )?transfer|transfer received|حواله واره?ده|حواله واردة|استلام حواله|تم استلام|وارد(?:ه)? من/],
-  ['transfer_out', /outgoing transfer|transfer(?:red)? to|sent to|حواله صاره?ده|حواله صادره|تحويل (?:الي|الى|الي)|تم تحويل|صادر(?:ه)? الي/],
+  ['cash_withdrawal', /cash withdrawal|atm withdrawal|\batm\b.*withdraw|withdraw.*\batm\b|سحب نقدي|سحب\W{0,3}صراف|سحب من الصراف/],
+  ['transfer_in', /incoming transfer|received (?:a )?transfer|transfer received|حواله.{0,25}?وارد|استلام حواله|تم استلام|وارد(?:ه)? من/],
+  ['transfer_out', /outgoing transfer|transfer(?:red)? to|sent to|حواله.{0,25}?صادر|حواله بين حساباتك|تحويل (?:الي|الى|الي)|تم تحويل|صادر(?:ه)? الي/],
   ['income', /salary|payroll|راتب|رواتب|deposit|credited|credit of|ايداع|تم ايداع|اضافه مبلغ/],
   ['expense', /purchase|pos\b|spent|debited|debit of|paid|payment|شراء|عمليه شراء|مشتريات|خصم|دفع|سداد|نقاط بيع/],
 ];
@@ -134,25 +137,43 @@ function detectType(f: string): TxType | null {
 // ---------- fields ----------
 function findCardLast4(f: string): string | null {
   const m =
+    /(?:عبر|via)\s*[:：]?\s*(\d{4})\b/i.exec(f) ||
     /(?:\*{2,}|x{2,}|×+|•{2,})\s*(\d{4})\b/i.exec(f) ||
     /(?:card|بطاقه|بطاقة|مدى|mada|visa|mastercard)[^\n\d]{0,20}(?:ending|ends|رقم|\*+|:)?\s*(?:in|with|\s)*(\d{4})\b/i.exec(f);
   return m ? m[1]! : null;
 }
 
-function findDate(raw: string): string | null {
-  const s = normalizeDigits(raw);
-  let m = /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/.exec(s);
-  let y: number, mo: number, d: number;
-  if (m) { y = +m[1]!; mo = +m[2]!; d = +m[3]!; }
-  else {
-    m = /\b(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})\b/.exec(s);
-    if (!m) return null;
-    d = +m[1]!; mo = +m[2]!; y = +m[3]!; if (y < 100) y += 2000; // day-first (KSA/EG convention)
-  }
+function validDate(y: number, mo: number, d: number): number | null {
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
   const dt = new Date(Date.UTC(y, mo - 1, d));
-  if (dt.getUTCMonth() !== mo - 1) return null;
-  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return dt.getUTCMonth() === mo - 1 ? dt.getTime() : null;
+}
+
+/**
+ * Bank SMS mix dd/mm/yy and yy/mm/dd (both seen from the same sender), so two-digit
+ * years are ambiguous. Pick the valid reading closest to (and not after) `ref`.
+ */
+function findDate(raw: string, ref: Date): string | null {
+  const s = normalizeDigits(raw);
+  const iso = /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/.exec(s);
+  const cands: Array<[number, number, number]> = [];
+  if (iso) cands.push([+iso[1]!, +iso[2]!, +iso[3]!]);
+  else {
+    const m = /\b(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})\b/.exec(s);
+    if (!m) return null;
+    const a = +m[1]!, mo = +m[2]!, c = +m[3]!;
+    if (m[3]!.length === 4) cands.push([c, mo, a]);
+    else { cands.push([2000 + c, mo, a]); if (a !== c) cands.push([2000 + a, mo, c]); }
+  }
+  let best: { key: string; score: number } | null = null;
+  for (const [y, mo, d] of cands) {
+    const t = validDate(y, mo, d);
+    if (t === null) continue;
+    const diffDays = (ref.getTime() - t) / 864e5;
+    const score = diffDays < -1 ? 1e6 + Math.abs(diffDays) : diffDays;
+    if (!best || score < best.score) best = { key: `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, score };
+  }
+  return best ? best.key : null;
 }
 
 function titleCase(s: string): string {
@@ -160,10 +181,11 @@ function titleCase(s: string): string {
 }
 
 function findMerchant(s: string): string | null {
-  const labelled = /(?:merchant|المتجر|التاجر|لدى|لدي)\s*[:：]?\s*([^\n\r]+)/i.exec(s);
+  const labelled = /(?:merchant|المتجر|التاجر|لدى|لدي|لـ)\s*[:：]?\s*([^\n\r]+)/i.exec(s);
   const inline = /\b(?:at|from|to)\s+([A-Za-z0-9][^\n\r,.;]*?)(?=\s+(?:on|via|card|date|using|with|amount|sar|egp|usd)\b|[,.;\n\r]|$)/i.exec(s)
+    || /(?:^|\s)من\s*([A-Za-z][^\n\r,.;]*)/.exec(s)
     || /(?:^|\s)(?:من|الى|إلى|الي)\s+([^\n\r,.;]+?)(?=\s+(?:بتاريخ|بطاقه|بطاقة|في|على|مبلغ)\b|[,.;\n\r]|$)/.exec(s);
-  let raw = (labelled?.[1] ?? inline?.[1] ?? '').trim();
+  let raw = (labelled?.[1] ?? inline?.[1] ?? '').trim().replace(/^\d{3,}\s*[;؛:]\s*/, '');
   raw = raw.replace(/\s*(?:\*{2,}|x{2,}\d|•{2,}).*$/i, '').replace(/\s+(card|date|amount|بطاقة|بطاقه|التاريخ|تاريخ|المبلغ)(?![\p{L}])(.*)$/iu, '').trim();
   return raw ? raw.slice(0, 80) : null;
 }
@@ -173,9 +195,12 @@ const DEFAULT_CATEGORY: Partial<Record<TxType, string>> = {
   refund: 'Refund', card_repayment: 'Credit card payment',
 };
 
-export function parseMessage(sanitised: string): ParseResult {
+const DECLINED = /تم رفض|رفض العمليه|عمليه مرفوضه|\bdeclined\b|\btransaction rejected\b|insufficient (?:funds|balance)|الرصيد غير كاف/;
+
+export function parseMessage(sanitised: string, ref: Date = new Date()): ParseResult {
   if (!sanitised.trim()) return { ok: false, code: 'empty' };
   const f = foldForMatch(sanitised);
+  if (DECLINED.test(f)) return { ok: false, code: 'declined' }; // a refused attempt moved no money
   const type = detectType(f);
   const amt = findAmount(normalizeDigits(sanitised));
   if (!amt) return { ok: false, code: 'no_amount' };
@@ -197,7 +222,9 @@ export function parseMessage(sanitised: string): ParseResult {
   if (hit && !hit.exact) reasons.push('fuzzy_merchant');
 
   const cardLast4 = findCardLast4(normalizeDigits(sanitised));
-  const occurredOn = findDate(sanitised);
+  const occurredOn = findDate(sanitised, ref);
+  if (amt.includesFees) reasons.push('includes_fees');
+  if (/بين حساباتك/.test(f)) reasons.push('own_transfer');
   if (!cardLast4) reasons.push('missing_card');
   if (!occurredOn) reasons.push('missing_date');
 

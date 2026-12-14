@@ -84,7 +84,7 @@ export async function handleIngest(req: IngestRequest, store: IngestStore, now: 
 
   // 5. Sanitise + parse
   const clean = sanitizeMessage(message);
-  const parsed = parseMessage(clean);
+  const parsed = parseMessage(clean, new Date(receivedMs));
   if (!parsed.ok) return done(res(422, { ok: false, code: 'unparseable', reason: parsed.code, hint: 'Use manual entry or paste the SMS in the app.' }));
   const { ok: _ok, ...tx } = parsed;
 

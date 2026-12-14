@@ -30,6 +30,6 @@ export function sanitizeMessage(raw: string): string {
   s = s.replace(/(?<![\d*])\+?(?:966|20|971)?0?[15]\d{8,9}(?!\d)/g, '[phone]');
   // Balance clauses only (never drop the whole line: purchase may share it)
   s = s.replace(/(?:available\s+|avl\.?\s+)?(?:balance|bal)\b[:\s]*(?:[A-Z]{3}|SR)?\s*-?[\d,]+(?:\.\d+)?(?:\s*(?:[A-Z]{3}|SR))?/gi, '');
-  s = s.replace(/الرصيد(?:\s*المتاح)?[:\s]*-?[\d,]+(?:\.\d+)?\s*(?:ر\.?\s?س|ريال|جنيه|ج\.?م|[A-Z]{3})?/g, '');
+  s = s.replace(/(?:ال)?رصيد(?:\s*المتاح)?[:\s]*-?[\d,]+(?:\.\d+)?\s*(?:ر\.?\s?س|ريال|جنيه|ج\.?م|[A-Z]{3})?/g, '');
   return s.replace(/[ \t]{2,}/g, ' ').replace(/\n{2,}/g, '\n').trim();
 }

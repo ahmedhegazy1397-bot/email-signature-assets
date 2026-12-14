@@ -100,3 +100,53 @@ describe('primitives', () => {
     expect(matchMerchant('ZXQ TRADING')).toBeNull();
   });
 });
+
+// Real bank SMS formats supplied by the owner (counterparty name replaced; card digits kept as last-4 only).
+const REF = new Date('2026-12-14T12:00:00Z');
+const real = (m: string) => parseMessage(sanitizeMessage(m), REF);
+describe('real-format bank messages (Al Rajhi style)', () => {
+  const ok = (m: string) => { const r = real(m); if (!r.ok) throw new Error('parse failed: ' + r.code); return r; };
+  it('R01 Apple Pay POS purchase, dd/mm/yy, merchant after \u0644\u0640', () => {
+    const r = ok('شراء PoS\nعبر:3628;مدى-ابل باي\nبـSAR 10\nلـBuffet in\n؜14/12/26 00:42');
+    expect(r).toMatchObject({ type: 'expense', amountMinor: 1000, currency: 'SAR', cardLast4: '3628', occurredOn: '2026-12-14' });
+    expect(r.merchant?.toLowerCase()).toContain('buffet');
+  });
+  it('R02 outgoing internal transfer, yy/mm/dd date, review needed', () => {
+    const r = ok('حوالة داخلية صادرة بـSR 500\nمن3875\nلـ6220;Test Person\n26/12/13 22:31');
+    expect(r).toMatchObject({ type: 'transfer_out', amountMinor: 50000, currency: 'SAR', occurredOn: '2026-12-13', merchant: 'Test Person' });
+    expect(reviewStatus(r)).toBe('pending_review');
+  });
+  it('R03 international POS purchase keeps EGP (never treated as SAR)', () => {
+    const r = ok('شراء عبر نقاط البيع دولية\nبطاقة:3628;مدى(أثير)\nمبلغ:EGP 8085.00\nدولة:Egypt\nلدى:ASE CAIRO AIRPORT\n26/12/12 23:02');
+    expect(r).toMatchObject({ type: 'expense', amountMinor: 808500, currency: 'EGP', cardLast4: '3628', occurredOn: '2026-12-12' });
+  });
+  it('R04 online purchase: card after عبر', () => {
+    const r = ok('شراء انترنت بـSR 745 \nعبر3628;مدى-ابل باي\nمن3875\nلـTrip.com\n؜9/12/26 22:53');
+    expect(r).toMatchObject({ type: 'expense', amountMinor: 74500, cardLast4: '3628', occurredOn: '2026-12-09' });
+  });
+  it('R05 refund', () => {
+    const r = ok('استرجاع عملية \nبطاقة:3628;مدى\nمبلغ:729 SAR\nالتاجر:Trip.com\nفي:9/12/26 18:23');
+    expect(r).toMatchObject({ type: 'refund', amountMinor: 72900, occurredOn: '2026-12-09' });
+  });
+  it('R06 DECLINED attempt is not a transaction', () => {
+    expect(real('تم رفض العملية: الرصيد غير كافٍ.\nالعملية: شراء\nالبطاقة: 0371\nالمبلغ: EUR 306\nالحساب: MAGNIFIC P\nالتاريخ: 9/12/26 16:32')).toEqual({ ok: false, code: 'declined' });
+  });
+  it('R07 transfer between own accounts is flagged own_transfer and never auto-validated', () => {
+    const r = ok('حوالة بين حساباتك\nمبلغ:2000SR\nمن:4556\nإلى:3875\n22:24 8/12/26');
+    expect(r).toMatchObject({ type: 'transfer_out', amountMinor: 200000, occurredOn: '2026-12-08' });
+    expect(r.reviewReasons).toContain('own_transfer'); expect(reviewStatus(r)).toBe('pending_review');
+  });
+  it('R08 ATM withdrawal', () => {
+    const r = ok('سحب:صراف آلي بSR 3500\nعبر3628;مدى\nمنKING FAHAD AIRPORT\n؜3/12/26 19:22');
+    expect(r).toMatchObject({ type: 'cash_withdrawal', amountMinor: 350000, cardLast4: '3628', occurredOn: '2026-12-03' });
+  });
+  it('R09 foreign purchase with fees: total due is recorded, balance line ignored', () => {
+    const r = ok('شراء دولي \nبطاقة:0371 ;فيزا\nمبلغ: 89.99 SAR\nلدى:APPLE.COM/BILL\nرسوم وضريبة: 2.07 SAR\nاجمالي المبلغ المستحق:92.06 SAR\nدولة:Ireland\nرصيد:1.99 SAR\nفي:1/12/26 5:16');
+    expect(r).toMatchObject({ type: 'expense', amountMinor: 9206, currency: 'SAR', cardLast4: '0371', occurredOn: '2026-12-01' });
+    expect(r.reviewReasons).toContain('includes_fees');
+  });
+  it('R10 two-digit-year readings pick the date nearest (not after) the reference', () => {
+    expect(ok('شراء بـSR 5\nلـX\n14/12/26').occurredOn).toBe('2026-12-14');
+    expect(ok('شراء بـSR 5\nلـX\n26/12/13').occurredOn).toBe('2026-12-13');
+  });
+});

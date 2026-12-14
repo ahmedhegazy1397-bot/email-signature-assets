@@ -24,6 +24,7 @@ beforeAll(async () => {
   `);
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000001_mizan_phase0_core.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000002_mizan_manual_entry_goals.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261205000004_mizan_currency_guard.sql', import.meta.url), 'utf8'));
   await db.exec(`
     insert into financial_accounts (id, user_id, name, account_type, currency, card_last4, opening_balance_minor) values
       ('11111111-1111-1111-1111-111111111111', '${USER_A}', 'Visa', 'bank', 'SAR', '1234', 100000),
@@ -170,5 +171,20 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
     expect(((await as(USER_B, () => db.query('select * from savings_goals'))) as { rows: unknown[] }).rows).toHaveLength(0);
     await expect(as(USER_B, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','x','SAR',100)`))).rejects.toThrow();
     await expect(as(USER_A, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','bad','SAR',0)`))).rejects.toThrow();
+  });
+  it('D18 currency guard: a foreign-currency SMS is held for review, never posted, and cannot be approved into a SAR account', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    const dev = (await db.query<{ id: string }>(`insert into import_devices (user_id,name,token_hash,default_account_id) values ('${USER_A}','d18','h18','${acc}') returning id`)).rows[0]!.id;
+    const bal = async () => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    const before = await bal();
+    const p = { user_id: USER_A, device_id: dev, account_id: acc, idempotency_key: 'd18-k', fuzzy_key: 'd18-f', status: 'validated', received_at: new Date().toISOString(),
+      type: 'expense', amount_minor: 808500, currency: 'EGP', merchant: 'Cairo', category: null, card_last4: '1234', occurred_on: null, confidence: 0.9, review_reasons: [] };
+    const r = (await db.query<{ r: { id: string } }>('select mizan_ingest_transaction($1::jsonb) r', [JSON.stringify(p)])).rows[0]!.r;
+    const row = (await db.query<{ review_status: string; review_reasons: string[] }>(`select review_status, review_reasons from transactions where id='${r.id}'`)).rows[0]!;
+    expect(row.review_status).toBe('pending_review'); expect(row.review_reasons).toContain('currency_mismatch');
+    expect(await bal()).toBe(before);
+    await expect(as(USER_A, () => db.query(`select mizan_approve_transaction('${r.id}')`))).rejects.toThrow(/currency mismatch/);
+    expect(await bal()).toBe(before);
+    expect((await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s).toBe('0');
   });
 });
