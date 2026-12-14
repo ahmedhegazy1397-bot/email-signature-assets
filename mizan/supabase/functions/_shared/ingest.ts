@@ -21,6 +21,8 @@ export interface IngestStore {
   resolveAccount(userId: string, deviceId: string, cardLast4: string | null): Promise<string | null>;
   hasNearDuplicate(userId: string, fuzzyKey: string, receivedAt: string, windowSec: number): Promise<boolean>;
   insert(rec: IngestRecord): Promise<InsertOutcome>;
+  /** Owner-defined merchant -> category rule (set when approving in the review queue). Optional enhancement. */
+  findMerchantRule?(userId: string, merchant: string): Promise<string | null>;
   touchDevice(deviceId: string): Promise<void>;
   /** Records outcome code only (no message text) for rate limiting and audit. */
   recordEvent(deviceId: string, outcome: string, httpStatus: number): Promise<void>;
@@ -86,7 +88,20 @@ export async function handleIngest(req: IngestRequest, store: IngestStore, now: 
   const clean = sanitizeMessage(message);
   const parsed = parseMessage(clean, new Date(receivedMs));
   if (!parsed.ok) return done(res(422, { ok: false, code: 'unparseable', reason: parsed.code, hint: 'Use manual entry or paste the SMS in the app.' }));
-  const { ok: _ok, ...tx } = parsed;
+  const { ok: _ok, ...parsedTx } = parsed;
+  let tx: ParsedTransaction = parsedTx;
+
+  // 5b. Owner's remembered merchant -> category rule (never blocks ingestion if it fails)
+  if (store.findMerchantRule && tx.merchant && (tx.type === 'expense' || tx.type === 'refund')) {
+    try {
+      const cat = await store.findMerchantRule(device.userId, tx.merchant);
+      if (cat) {
+        const wasUnknown = tx.reviewReasons.includes('unknown_merchant');
+        tx = { ...tx, category: cat, reviewReasons: tx.reviewReasons.filter((r) => r !== 'unknown_merchant'),
+          confidence: wasUnknown ? Math.min(0.99, Math.round((tx.confidence + 0.25) * 100) / 100) : tx.confidence };
+      }
+    } catch { /* rules are an enhancement only */ }
+  }
 
   // 6. Account mapping
   let accountId: string | null;

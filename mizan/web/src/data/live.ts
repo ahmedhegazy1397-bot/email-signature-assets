@@ -40,7 +40,10 @@ export function createLiveSource(userId: string, email: string | null): DataSour
     },
     async addTx(t) { fail((await db.rpc('mizan_add_manual_transaction', { p: { type: t.type, account_id: t.accountId, amount_minor: t.amountMinor, merchant: t.merchant, category: t.category, occurred_on: t.occurredOn, client_id: t.clientId } })).error); },
     async addTransfer(from, to, amountMinor, clientId) { fail((await db.rpc('mizan_add_transfer', { p_from: from, p_to: to, p_amount_minor: amountMinor, p_client_id: clientId })).error); },
-    async approve(id) { fail((await db.rpc('mizan_approve_transaction', { p_tx: id })).error); },
+    async approve(id, opts) {
+      if (opts?.category) fail((await db.rpc('mizan_approve_transaction_with_category', { p_tx: id, p_category: opts.category, p_remember: opts.remember !== false })).error);
+      else fail((await db.rpc('mizan_approve_transaction', { p_tx: id })).error);
+    },
     async reject(id) { fail((await db.rpc('mizan_reject_transaction', { p_tx: id })).error); },
     async addAccount(a) { fail((await db.from('financial_accounts').insert({ user_id: userId, name: a.name, account_type: a.type, currency: a.currency, card_last4: a.last4 || null, opening_balance_minor: a.openingMinor })).error); },
     async addGoal(g) { fail((await db.from('savings_goals').insert({ user_id: userId, name: g.name, emoji: g.emoji || null, currency: g.currency, target_minor: g.targetMinor, target_date: g.targetDate || null })).error); },

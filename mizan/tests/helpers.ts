@@ -11,6 +11,8 @@ export class MemoryStore implements IngestStore {
   accountByLast4: Record<string, string> = { '1234': 'acc-visa', '9999': 'acc-mada' };
   defaultAccount: string | null = null;
   failWrites = false;
+  rules: Record<string, string> = {};
+  failRules = false;
   static async create(): Promise<MemoryStore> {
     const s = new MemoryStore();
     s.devices.set(await hashToken(GOOD_TOKEN), { id: 'dev1', userId: 'user1', revokedAt: null, scopes: ['ingest:write'], defaultAccountId: null });
@@ -33,6 +35,10 @@ export class MemoryStore implements IngestStore {
     const ex = this.records.find((r) => r.idempotencyKey === rec.idempotencyKey);
     if (ex) return { kind: 'duplicate', id: 'tx-' + this.records.indexOf(ex) };
     this.records.push(rec); return { kind: 'created', id: 'tx-' + (this.records.length - 1) };
+  }
+  async findMerchantRule(_u: string, m: string) {
+    if (this.failRules) throw new Error('rules down');
+    return this.rules[m.toLowerCase().trim()] ?? null;
   }
   async touchDevice() {}
   async recordEvent(deviceId: string, outcome: string) { this.events.push({ deviceId, outcome, at: Date.now() }); }

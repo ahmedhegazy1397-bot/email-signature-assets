@@ -97,3 +97,31 @@ describe('ingestion endpoint — safety & business rules', () => {
     expect(JSON.stringify(s.records)).not.toContain('Merchant: CARREFOUR');
   });
 });
+
+describe('ingestion endpoint — remembered merchant rules', () => {
+  const UNKNOWN = 'Purchase\nAmount: SAR 40.00\nMerchant: AL SAIF A\nCard: **1234\nDate: 05/12/2026';
+  it('E01 unknown merchant without a rule waits for review', async () => {
+    const s = await MemoryStore.create();
+    const r = await handleIngest(req(ok({ message: UNKNOWN })), s, NOW);
+    expect(r.body).toMatchObject({ status: 'pending_review', category: null });
+  });
+  it('E02 once the owner has a rule, the same merchant is categorised and auto-validated', async () => {
+    const s = await MemoryStore.create(); s.rules['al saif a'] = 'Groceries';
+    const r = await handleIngest(req(ok({ message: UNKNOWN })), s, NOW);
+    expect(r.body).toMatchObject({ status: 'validated', category: 'Groceries' });
+    expect(r.body['review_reasons']).not.toContain('unknown_merchant');
+  });
+  it('E03 the owner rule overrides the built-in dictionary category', async () => {
+    const s = await MemoryStore.create(); s.rules['carrefour'] = 'Shopping';
+    expect((await handleIngest(req(ok()), s, NOW)).body).toMatchObject({ category: 'Shopping', status: 'validated' });
+  });
+  it('E04 a rule does not rescue other review reasons (e.g. missing card on a withdrawal-like own transfer)', async () => {
+    const s = await MemoryStore.create(); s.rules['al saif a'] = 'Groceries'; s.defaultAccount = 'acc-default';
+    const r = await handleIngest(req(ok({ message: 'Purchase\nAmount: SAR 40.00\nMerchant: AL SAIF A\nDate: 05/12/2026' })), s, NOW);
+    expect(r.body['status']).toBe('pending_review'); // missing_card still blocks
+  });
+  it('E05 a failing rules lookup never blocks ingestion', async () => {
+    const s = await MemoryStore.create(); s.failRules = true;
+    expect((await handleIngest(req(ok({ message: UNKNOWN })), s, NOW)).status).toBe(201);
+  });
+});

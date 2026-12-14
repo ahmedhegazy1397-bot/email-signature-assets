@@ -17,7 +17,8 @@ export interface DataSource {
   load(): Promise<Snapshot>;
   addTx(t: NewTx): Promise<void>;
   addTransfer(from: string, to: string, amountMinor: number, clientId: string): Promise<void>;
-  approve(id: string): Promise<void>;
+  /** With `category` the owner's choice is saved on the transaction; `remember` also saves merchant -> category for next time. */
+  approve(id: string, opts?: { category?: string; remember?: boolean }): Promise<void>;
   reject(id: string): Promise<void>;
   addAccount(a: NewAccount): Promise<void>;
   addGoal(g: NewGoal): Promise<void>;

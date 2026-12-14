@@ -26,6 +26,11 @@ const store: IngestStore = {
     if (error) throw error;
     return data as string | null;
   },
+  async findMerchantRule(userId, merchant) {
+    const { data, error } = await db.rpc('mizan_find_merchant_rule', { p_user: userId, p_merchant: merchant });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  },
   async hasNearDuplicate(userId, fuzzyKey, receivedAt, windowSec) {
     const { data, error } = await db.rpc('mizan_has_near_duplicate', { p_user: userId, p_fuzzy: fuzzyKey, p_at: receivedAt, p_window: windowSec });
     if (error) throw error;

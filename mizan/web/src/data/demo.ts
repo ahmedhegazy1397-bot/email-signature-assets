@@ -54,7 +54,11 @@ export function createDemoSource(): DataSource {
     async addTransfer(from, to, amountMinor) { const a = accounts.find((x) => x.id === from)!, b = accounts.find((x) => x.id === to)!; const at = new Date().toISOString();
       for (const [acc, type, other] of [[a, 'transfer_out', b], [b, 'transfer_in', a]] as const)
         txs.unshift({ id: `demo-${++n}`, accountId: acc.id, type, amountMinor, currency: acc.currency, merchant: other.name, category: 'Transfer', receivedAt: at, occurredOn: at.slice(0, 10), status: 'validated', confidence: 1, reasons: [], possibleDuplicate: false, source: 'manual' }); },
-    async approve(id) { const t = txs.find((x) => x.id === id); if (t) t.status = 'validated'; },
+    async approve(id, opts) {
+      const t = txs.find((x) => x.id === id); if (!t) return;
+      if (opts?.category) { t.category = opts.category; if (opts.remember !== false && t.merchant) for (const o of txs) if (o.status === 'pending_review' && o.merchant === t.merchant && o.id !== id) o.category = opts.category; }
+      t.status = 'validated';
+    },
     async reject(id) { const t = txs.find((x) => x.id === id); if (t) t.status = 'rejected'; },
     async addAccount(a) { accounts.push({ id: `d-${++n}`, name: a.name, type: a.type, currency: a.currency, last4: a.last4 || null, balanceMinor: 0, opening: a.openingMinor }); },
     async addGoal(g) { goals.push({ id: `g${++n}`, name: g.name, emoji: g.emoji || null, currency: g.currency, targetMinor: g.targetMinor, savedMinor: 0, targetDate: g.targetDate || null }); },

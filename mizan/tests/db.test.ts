@@ -25,6 +25,7 @@ beforeAll(async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000001_mizan_phase0_core.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000002_mizan_manual_entry_goals.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000004_mizan_currency_guard.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261205000005_mizan_merchant_rules.sql', import.meta.url), 'utf8'));
   await db.exec(`
     insert into financial_accounts (id, user_id, name, account_type, currency, card_last4, opening_balance_minor) values
       ('11111111-1111-1111-1111-111111111111', '${USER_A}', 'Visa', 'bank', 'SAR', '1234', 100000),
@@ -186,5 +187,31 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
     await expect(as(USER_A, () => db.query(`select mizan_approve_transaction('${r.id}')`))).rejects.toThrow(/currency mismatch/);
     expect(await bal()).toBe(before);
     expect((await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s).toBe('0');
+  });
+  it('D19 approve-with-category remembers the merchant, pre-fills other queued items, is owner-only, and rules are private', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    const dev = (await db.query<{ id: string }>(`insert into import_devices (user_id,name,token_hash,default_account_id) values ('${USER_A}','d19','h19','${acc}') returning id`)).rows[0]!.id;
+    const mk = async (k: string, merchant: string) => (await db.query<{ r: { id: string } }>('select mizan_ingest_transaction($1::jsonb) r', [JSON.stringify({
+      user_id: USER_A, device_id: dev, account_id: acc, idempotency_key: k, fuzzy_key: k, status: 'pending_review', received_at: new Date().toISOString(),
+      type: 'expense', amount_minor: 4000, currency: 'SAR', merchant, category: null, card_last4: '1234', occurred_on: null, confidence: 0.75, review_reasons: ['unknown_merchant'] })])).rows[0]!.r.id;
+    const t1 = await mk('d19-1', 'Al Saif A'), t2 = await mk('d19-2', '  AL   saif a ');
+    const bal = async () => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    const before = await bal();
+    await expect(as(USER_B, () => db.query(`select mizan_approve_transaction_with_category('${t1}','Groceries',true)`))).rejects.toThrow();
+    await expect(as(USER_A, () => db.query(`select mizan_approve_transaction_with_category('${t1}','',true)`))).rejects.toThrow(/invalid category/);
+    await as(USER_A, () => db.query(`select mizan_approve_transaction_with_category('${t1}','Groceries',true)`));
+    expect(await bal()).toBe(before - 4000);
+    expect((await db.query<{ c: string }>(`select category c from transactions where id='${t1}'`)).rows[0]!.c).toBe('Groceries');
+    const o = (await db.query<{ c: string; s: string }>(`select category c, review_status s from transactions where id='${t2}'`)).rows[0]!;
+    expect(o).toEqual({ c: 'Groceries', s: 'pending_review' });   // pre-filled but still needs approval; balance untouched
+    expect(await bal()).toBe(before - 4000);
+    expect((await db.query<{ r: string }>(`select mizan_find_merchant_rule('${USER_A}','AL SAIF A') r`)).rows[0]!.r).toBe('Groceries');
+    expect((await db.query<{ r: string | null }>(`select mizan_find_merchant_rule('${USER_B}','Al Saif A') r`)).rows[0]!.r).toBeNull();
+    expect(((await as(USER_B, () => db.query('select * from merchant_rules'))) as { rows: unknown[] }).rows).toHaveLength(0);
+    expect(((await as(USER_A, () => db.query('select * from merchant_rules'))) as { rows: unknown[] }).rows).toHaveLength(1);
+    await expect(as(USER_A, () => db.query(`insert into merchant_rules values ('${USER_A}','x','x','x')`))).rejects.toThrow(/permission denied/);
+    await expect(as(null, () => db.query(`select mizan_find_merchant_rule('${USER_A}','x')`))).rejects.toThrow(/permission denied/);
+    await as(USER_A, () => db.query('delete from merchant_rules'));   // owner can forget rules
+    expect((await db.query<{ n: string }>('select count(*)::text n from merchant_rules')).rows[0]!.n).toBe('0');
   });
 });
