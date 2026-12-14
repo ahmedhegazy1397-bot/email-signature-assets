@@ -1,5 +1,5 @@
 import { signedMinor } from '../lib/analytics';
-import type { Account, DataSource, Device, Goal, Snapshot, Tx, TxType } from '../lib/types';
+import type { UserCategory, Account, DataSource, Device, Goal, Snapshot, Tx, TxType } from '../lib/types';
 
 /** Clearly separated DEMO data source. Nothing here ever touches the real database. */
 export function createDemoSource(): DataSource {
@@ -40,16 +40,18 @@ export function createDemoSource(): DataSource {
     { id: 'g2', name: 'Wedding', emoji: '💍', currency: 'SAR', targetMinor: 20_000_000, savedMinor: 3_920_000, targetDate: iso(-400).slice(0, 10) },
     { id: 'g3', name: 'Emergency fund', emoji: '🛟', currency: 'SAR', targetMinor: 3_000_000, savedMinor: 3_000_000, targetDate: null },
   ];
+  const categories: UserCategory[] = [];
   const devices: Device[] = [{ id: 'dev-1', name: 'Demo iPhone', createdAt: iso(10), lastUsedAt: iso(0), revokedAt: null }];
 
   const recompute = () => { for (const a of accounts) a.balanceMinor = a.opening + txs.filter((t) => t.accountId === a.id && t.status === 'validated').reduce((s, t) => s + signedMinor(t), 0); };
-  const snap = (): Snapshot => { recompute(); return { accounts: accounts.map(({ opening: _o, ...a }) => ({ ...a })), txs: [...txs], goals: goals.map((g) => ({ ...g })), devices: devices.map((d) => ({ ...d })), loadedAt: new Date().toISOString() }; };
+  const snap = (): Snapshot => { recompute(); return { accounts: accounts.map(({ opening: _o, ...a }) => ({ ...a })), txs: [...txs], goals: goals.map((g) => ({ ...g })), devices: devices.map((d) => ({ ...d })), categories: categories.map((c) => ({ ...c })), loadedAt: new Date().toISOString() }; };
 
   return {
     mode: 'demo', email: null,
     async load() { return snap(); },
     async addTx(t) { const acc = accounts.find((a) => a.id === t.accountId)!; const at = `${t.occurredOn}T12:00:00.000Z`;
-      txs.unshift({ id: `demo-${++n}`, accountId: acc.id, type: t.type, amountMinor: t.amountMinor, currency: acc.currency, merchant: t.merchant || null, category: t.category || null, receivedAt: at, occurredOn: t.occurredOn, status: 'validated', confidence: 1, reasons: [], possibleDuplicate: false, source: 'manual' });
+      const R: Record<string, number> = { USD: 1, SAR: 3.75, EGP: 54, EUR: 0.93 }; const cur = t.currency ?? acc.currency; const conv = cur === acc.currency ? t.amountMinor : Math.max(1, Math.round(t.amountMinor * (R[acc.currency] ?? 1) / (R[cur] ?? 1)));
+      txs.unshift({ id: `demo-${++n}`, accountId: acc.id, type: t.type, amountMinor: conv, ...(cur === acc.currency ? {} : { originalMinor: t.amountMinor, originalCurrency: cur }), currency: acc.currency, merchant: t.merchant || null, category: t.category || null, receivedAt: at, occurredOn: t.occurredOn, status: 'validated', confidence: 1, reasons: cur === acc.currency ? [] : ['fx_estimated'], possibleDuplicate: false, source: 'manual' });
       txs.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)); },
     async addTransfer(from, to, amountMinor) { const a = accounts.find((x) => x.id === from)!, b = accounts.find((x) => x.id === to)!; const at = new Date().toISOString();
       for (const [acc, type, other] of [[a, 'transfer_out', b], [b, 'transfer_in', a]] as const)
@@ -60,6 +62,14 @@ export function createDemoSource(): DataSource {
       t.status = 'validated';
     },
     async reject(id) { const t = txs.find((x) => x.id === id); if (t) t.status = 'rejected'; },
+    async editTx(id, p) { const t = txs.find((x) => x.id === id); if (!t) return;
+      if (p.type) t.type = p.type; if (p.amountMinor) { t.amountMinor = p.amountMinor; delete t.originalMinor; delete t.originalCurrency; }
+      if (p.merchant !== undefined) t.merchant = p.merchant || null; if (p.category !== undefined) t.category = p.category || null;
+      if (p.occurredOn) { t.occurredOn = p.occurredOn; t.receivedAt = `${p.occurredOn}T12:00:00.000Z`; if (p.accountId) t.accountId = p.accountId; } else if (p.accountId) t.accountId = p.accountId;
+      txs.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)); },
+    async deleteTx(id) { const i = txs.findIndex((x) => x.id === id); if (i >= 0) txs.splice(i, 1); },
+    async addCategory(name, icon, kind) { categories.push({ id: `c${++n}`, name: name.trim(), icon, kind }); },
+    async deleteCategory(id) { const i = categories.findIndex((x) => x.id === id); if (i >= 0) categories.splice(i, 1); },
     async addAccount(a) { accounts.push({ id: `d-${++n}`, name: a.name, type: a.type, currency: a.currency, last4: a.last4 || null, balanceMinor: 0, opening: a.openingMinor }); },
     async addGoal(g) { goals.push({ id: `g${++n}`, name: g.name, emoji: g.emoji || null, currency: g.currency, targetMinor: g.targetMinor, savedMinor: 0, targetDate: g.targetDate || null }); },
     async contribute(id, amt) { const g = goals.find((x) => x.id === id); if (g) g.savedMinor += amt; },

@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Copy, Download, LogOut, RefreshCw, ShieldOff, Smartphone } from 'lucide-react';
+import { Copy, Download, Plus, Trash2, LogOut, RefreshCw, ShieldOff, Smartphone } from 'lucide-react';
 import { INGEST_URL } from '../data/live';
 import { useData, usePrefs } from '../lib/store';
-import { Badge, Field } from '../components/ui';
+import { Badge, CategoryIcon, Field } from '../components/ui';
+import { CategorySheet } from '../components/CategorySheet';
 import { PageTitle } from '../components/Shell';
 
 export function More({ onSignOut }: { onSignOut: () => void }) {
   const { t, prefs, set, locale } = usePrefs(); const { snap, source, run, refresh, loading, flash } = useData();
-  const [name, setName] = useState(''); const [acc, setAcc] = useState(''); const [token, setToken] = useState<string | null>(null);
+  const [newCat, setNewCat] = useState(false); const [name, setName] = useState(''); const [acc, setAcc] = useState(''); const [token, setToken] = useState<string | null>(null);
   if (!snap) return null;
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const copy = async (s: string) => { try { await navigator.clipboard.writeText(s); flash(t('copied')); } catch { flash(s); } };
@@ -41,6 +42,17 @@ export function More({ onSignOut }: { onSignOut: () => void }) {
           <li key={d.id} className="flex items-center gap-3 py-3"><div className="min-w-0 flex-1"><p className="truncate font-semibold">{d.name}</p><p className="text-xs text-muted">{t('lastUsed')}: {d.lastUsedAt ? fmt.format(new Date(d.lastUsedAt)) : t('never')}</p></div>
             {d.revokedAt ? <Badge tone="neg">{t('revoked')}</Badge> : <button className="btn btn-danger !min-h-9 text-sm" onClick={() => void run(() => source.revokeDevice(d.id))}><ShieldOff size={16} />{t('revoke')}</button>}</li>))}</ul>
       </section>
+      <section className="card rise p-5 md:col-span-2">
+        <div className="mb-2 flex items-center justify-between"><h2 className="font-bold">{t('myCategories')}</h2>
+          <button className="btn btn-ghost !min-h-9 text-sm" onClick={() => setNewCat(true)}><Plus size={16} />{t('add')}</button></div>
+        {snap.categories.length === 0 ? <p className="text-sm text-muted">{t('noCustomCats')}</p> : (
+          <ul className="divide-y divide-line">{snap.categories.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 py-2.5"><CategoryIcon category={c.name} size={36} /><p className="min-w-0 flex-1 truncate font-semibold">{c.name}</p>
+              <Badge>{t(c.kind === 'income' ? 'incomeKind' : 'spendKind')}</Badge>
+              <button className="btn btn-ghost !min-h-9 !px-2.5" aria-label={t('deleteTx')} onClick={() => void run(() => source.deleteCategory(c.id))}><Trash2 size={16} /></button></li>))}</ul>)}
+        <p className="mt-3 text-xs text-muted">{t('fxNote')}</p>
+      </section>
+      {newCat && <CategorySheet onClose={() => setNewCat(false)} />}
       <section className="card rise grid gap-3 p-5 md:col-span-2">
         <h2 className="font-bold">{t('backup')}</h2>
         <button className="btn btn-ghost" onClick={exportJson}><Download size={18} />{t('exportJson')}</button>

@@ -1,20 +1,19 @@
 import { useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useData, usePrefs } from '../lib/store';
-import { CATEGORIES } from '../lib/i18n';
+import { categoryNames } from '../lib/categories';
 import type { Tx } from '../lib/types';
 import { Badge, CategoryIcon, Empty } from '../components/ui';
 import { PageTitle } from '../components/Shell';
 
-const INCOME_CATS = ['Salary', 'Freelance income', 'Bonuses', 'Other income'];
-const SPEND_CATS = CATEGORIES.filter((c) => !INCOME_CATS.includes(c));
 
 function ReviewItem({ x }: { x: Tx }) {
   const { t, money, num } = usePrefs(); const { snap, source, run } = useData();
   const canCategorise = x.type === 'expense' || x.type === 'refund';
   const [category, setCategory] = useState(x.category ?? '');
   const [remember, setRemember] = useState(true);
-  const cats = category && !SPEND_CATS.includes(category) ? [category, ...SPEND_CATS] : SPEND_CATS;
+  const spend = categoryNames(snap?.categories, 'spend');
+  const cats = category && !spend.includes(category) ? [category, ...spend] : spend;
   return (
     <li className="card rise p-4">
       <div className="flex items-center gap-3"><CategoryIcon category={category || x.category} />

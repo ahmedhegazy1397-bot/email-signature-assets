@@ -3,11 +3,14 @@ import { Search } from 'lucide-react';
 import { groupByDay } from '../lib/analytics';
 import { useData, usePrefs, useRoute } from '../lib/store';
 import { Empty, TxRow } from '../components/ui';
+import { EditSheet } from '../components/EditSheet';
+import type { Tx } from '../lib/types';
 import { PageTitle } from '../components/Shell';
 
 export function Transactions() {
   const { t, locale } = usePrefs(); const { snap } = useData(); const { params } = useRoute();
   const [filter, setFilter] = useState<'all' | 'expense' | 'income' | 'review'>('all'); const [q, setQ] = useState('');
+  const [editing, setEditing] = useState<Tx | null>(null);
   const cat = params.get('cat'); const month = params.get('month');
   const rows = useMemo(() => {
     const ql = q.trim().toLowerCase();
@@ -32,7 +35,8 @@ export function Transactions() {
       </div>
       {rows.length === 0 ? <Empty text={t('noTx')} /> : groupByDay(rows).map((g) => (
         <section key={g.day} className="mb-4"><h2 className="mb-1 ps-1 text-sm font-semibold text-muted">{fmt.format(new Date(g.day + 'T12:00:00Z'))}</h2>
-          <ul className="card divide-y divide-line px-4">{g.items.map((x) => <li key={x.id}><TxRow tx={x} accountName={nameOf(x.accountId)} /></li>)}</ul></section>))}
+          <ul className="card divide-y divide-line px-4">{g.items.map((x) => <li key={x.id}><TxRow tx={x} accountName={nameOf(x.accountId)} onClick={() => setEditing(x)} /></li>)}</ul></section>))}
+      {editing && <EditSheet tx={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }

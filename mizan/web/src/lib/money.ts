@@ -19,3 +19,6 @@ export function formatMoney(minor: number, currency: string, locale: string, opt
   const sign = neg ? '-' : opts.sign ? '+' : '';
   return `${sign}${nf.format(whole)}${dec}${nf2.format(frac)}${opts.bare ? '' : ` ${currency}`}`;
 }
+
+/** Minor units -> plain editable text such as "93.75" (integer math only). */
+export function minorToInput(minor: number): string { const a = Math.abs(minor); return `${Math.trunc(a / 100)}.${String(a % 100).padStart(2, '0')}`; }

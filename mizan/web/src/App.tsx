@@ -6,6 +6,7 @@ import { createLiveSource, supabase } from './data/live';
 import { DataProvider, PrefsProvider, useData, usePrefs, useRoute } from './lib/store';
 import { AddSheet } from './components/AddSheet';
 import { Shell } from './components/Shell';
+import { PageSkeleton } from './components/ui';
 import { Accounts } from './pages/Accounts';
 import { Goals } from './pages/Goals';
 import { Insights } from './pages/Insights';
@@ -45,7 +46,7 @@ function Authed({ onExit }: { onExit: () => void }) {
     <Shell path={path} onAdd={() => setAdd('expense')}>
       {needRefresh && <div role="status" className="card mb-3 flex items-center gap-3 p-3 text-sm"><span className="flex-1">{t('updateReady')}</span><button className="btn btn-primary !min-h-9" onClick={() => void updateServiceWorker(true)}>{t('reload')}</button></div>}
       {error && <div role="alert" className="card mb-3 grid gap-2 p-4 text-sm"><p className="font-semibold text-neg">{t('error')}</p><p className="text-muted" dir="ltr">{error}</p><button className="btn btn-ghost w-fit" onClick={() => void refresh()}>{t('retry')}</button></div>}
-      {loading && !snap ? <p className="py-20 text-center text-muted">{t('loading')}</p> : (
+      {loading && !snap ? <PageSkeleton /> : (
         path === '/transactions' ? <Transactions /> : path === '/review' ? <Review /> : path === '/accounts' ? <Accounts /> : path === '/goals' ? <Goals /> :
         path === '/insights' ? <Insights /> : path === '/more' ? <More onSignOut={onExit} /> : <Overview onAdd={setAdd} />)}
       {add && <AddSheet initial={add} onClose={() => setAdd(null)} />}

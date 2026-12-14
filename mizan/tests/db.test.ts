@@ -26,6 +26,7 @@ beforeAll(async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000002_mizan_manual_entry_goals.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000004_mizan_currency_guard.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000005_mizan_merchant_rules.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261205000006_mizan_fx_edit_categories.sql', import.meta.url), 'utf8'));
   await db.exec(`
     insert into financial_accounts (id, user_id, name, account_type, currency, card_last4, opening_balance_minor) values
       ('11111111-1111-1111-1111-111111111111', '${USER_A}', 'Visa', 'bank', 'SAR', '1234', 100000),
@@ -139,13 +140,15 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
 
   it('D14 manual expense posts to ledger, currency comes from the account, retry with same client_id is idempotent', async () => {
     const acc = '11111111-1111-1111-1111-111111111111';
+    await db.exec(`insert into fx_rates (rate_date,currency,per_usd) values (current_date,'USD',1),(current_date,'SAR',3.75),(current_date,'EGP',50),(current_date,'EUR',0.9) on conflict do nothing`);
     const call = () => as(USER_A, () => db.query(`select mizan_add_manual_transaction($1::jsonb) id`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 2500, currency: 'USD', merchant: 'Cafe', category: 'Cafes', client_id: 'c-1' })])) as Promise<{ rows: Array<{ id: string }> }>;
     const before = Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
     const a = await call(); const b = await call();
     expect(a.rows[0]!.id).toBe(b.rows[0]!.id);
     const after = Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
-    expect(after).toBe(before - 2500);
-    expect((await db.query<{ c: string }>(`select currency c from transactions where id='${a.rows[0]!.id}'`)).rows[0]!.c).toBe('SAR');
+    expect(after).toBe(before - 9375);   // 25.00 USD at 3.75 = 93.75 SAR, posted once
+    const row = (await db.query<{ c: string; s: string; sc: string }>(`select currency c, settled_amount_minor::text s, settled_currency sc from transactions where id='${a.rows[0]!.id}'`)).rows[0]!;
+    expect(row).toEqual({ c: 'USD', s: '9375', sc: 'SAR' });
   });
   it('D15 manual entry rejects non-positive amount, bad type, foreign account, anon', async () => {
     const acc = '11111111-1111-1111-1111-111111111111';
@@ -173,20 +176,93 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
     await expect(as(USER_B, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','x','SAR',100)`))).rejects.toThrow();
     await expect(as(USER_A, () => db.query(`insert into savings_goals (user_id,name,currency,target_minor) values ('${USER_A}','bad','SAR',0)`))).rejects.toThrow();
   });
-  it('D18 currency guard: a foreign-currency SMS is held for review, never posted, and cannot be approved into a SAR account', async () => {
+  it('D18 foreign-currency SMS is converted at the day rate when a rate exists, held for review when none exists', async () => {
     const acc = '11111111-1111-1111-1111-111111111111';
     const dev = (await db.query<{ id: string }>(`insert into import_devices (user_id,name,token_hash,default_account_id) values ('${USER_A}','d18','h18','${acc}') returning id`)).rows[0]!.id;
     const bal = async () => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    const mk = async (k: string, extra: object) => (await db.query<{ r: { id: string } }>('select mizan_ingest_transaction($1::jsonb) r', [JSON.stringify({ user_id: USER_A, device_id: dev, account_id: acc, idempotency_key: k, fuzzy_key: k, status: 'validated', received_at: new Date().toISOString(),
+      type: 'expense', amount_minor: 5000, currency: 'EGP', merchant: 'Cairo', category: null, card_last4: '1234', occurred_on: null, confidence: 0.9, review_reasons: [], ...extra })])).rows[0]!.r.id;
+    // no rate for far-past date -> held
     const before = await bal();
-    const p = { user_id: USER_A, device_id: dev, account_id: acc, idempotency_key: 'd18-k', fuzzy_key: 'd18-f', status: 'validated', received_at: new Date().toISOString(),
-      type: 'expense', amount_minor: 808500, currency: 'EGP', merchant: 'Cairo', category: null, card_last4: '1234', occurred_on: null, confidence: 0.9, review_reasons: [] };
-    const r = (await db.query<{ r: { id: string } }>('select mizan_ingest_transaction($1::jsonb) r', [JSON.stringify(p)])).rows[0]!.r;
-    const row = (await db.query<{ review_status: string; review_reasons: string[] }>(`select review_status, review_reasons from transactions where id='${r.id}'`)).rows[0]!;
-    expect(row.review_status).toBe('pending_review'); expect(row.review_reasons).toContain('currency_mismatch');
+    const held = await mk('d18-a', { occurred_on: '2020-01-01' });
+    const h = (await db.query<{ review_status: string; review_reasons: string[] }>(`select review_status, review_reasons from transactions where id='${held}'`)).rows[0]!;
+    expect(h.review_status).toBe('pending_review'); expect(h.review_reasons).toContain('fx_rate_missing');
     expect(await bal()).toBe(before);
-    await expect(as(USER_A, () => db.query(`select mizan_approve_transaction('${r.id}')`))).rejects.toThrow(/currency mismatch/);
-    expect(await bal()).toBe(before);
+    await expect(as(USER_A, () => db.query(`select mizan_approve_transaction('${held}')`))).rejects.toThrow(/no exchange rate/);
+    // with a rate -> converted: 50.00 EGP at 50 EGP/USD, 3.75 SAR/USD = 3.75 SAR
+    await db.exec(`insert into fx_rates (rate_date,currency,per_usd) values (current_date,'USD',1),(current_date,'SAR',3.75),(current_date,'EGP',50) on conflict do nothing`);
+    const ok = await mk('d18-b', {});
+    const r = (await db.query<{ review_status: string; review_reasons: string[]; s: string }>(`select review_status, review_reasons, settled_amount_minor::text s from transactions where id='${ok}'`)).rows[0]!;
+    expect(r.review_status).toBe('validated'); expect(r.review_reasons).toContain('fx_estimated'); expect(r.s).toBe('375');
+    expect(await bal()).toBe(before - 375);
     expect((await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s).toBe('0');
+  });
+  it('D20 fx: store payload validates and upserts; convert uses latest earlier day; peg sanity rejects junk', async () => {
+    const pay = (sar: number, unix: number) => ({ result: 'success', base_code: 'USD', time_last_update_unix: unix, rates: { USD: 1, SAR: sar, EGP: 48.5, EUR: 0.9, XXX: 5 } });
+    const n = (await db.query<{ n: number }>('select mizan_store_fx_rates($1::jsonb) n', [JSON.stringify(pay(3.75, 1767225600))])).rows[0]!.n;  // 2026-01-01
+    expect(n).toBe(4);
+    await db.query('select mizan_store_fx_rates($1::jsonb)', [JSON.stringify(pay(3.75, 1767225600))]);  // idempotent
+    expect((await db.query<{ n: string }>(`select count(*)::text n from fx_rates where rate_date='2026-01-01'`)).rows[0]!.n).toBe('4');
+    const c = (await db.query<{ c: { amount: number } }>(`select mizan_fx_convert(10000,'EGP','SAR','2026-01-03') c`)).rows[0]!.c;
+    expect(c.amount).toBe(773);   // 100 EGP * 3.75/48.5
+    expect((await db.query<{ c: unknown }>(`select mizan_fx_convert(100,'EGP','SAR','2026-03-01') c`)).rows[0]!.c).toBeNull();   // too old
+    await expect(db.query('select mizan_store_fx_rates($1::jsonb)', [JSON.stringify(pay(9.9, 1767312000))])).rejects.toThrow(/sanity/);
+    await expect(as(USER_A, () => db.query(`select mizan_store_fx_rates('{}'::jsonb)`))).rejects.toThrow(/permission denied/);
+    expect(((await as(USER_A, () => db.query('select * from fx_rates').catch(() => ({ rows: [] })))) as { rows: unknown[] }).rows).toHaveLength(0);
+  });
+  it('D21 delete reverses postings (ledger stays balanced), hides the row, removes both transfer legs, is owner-only', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    const bal = async (id = acc) => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${id}'`)).rows[0]!.b);
+    const b0 = await bal();
+    const id = ((await as(USER_A, () => db.query(`select mizan_add_manual_transaction($1::jsonb) id`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 7000, client_id: 'd21' })]))) as { rows: Array<{ id: string }> }).rows[0]!.id;
+    expect(await bal()).toBe(b0 - 7000);
+    await expect(as(USER_B, () => db.query(`select mizan_delete_transaction('${id}')`))).rejects.toThrow();
+    await as(USER_A, () => db.query(`select mizan_delete_transaction('${id}')`));
+    expect(await bal()).toBe(b0);
+    expect((await db.query<{ d: boolean }>(`select deleted_at is not null d from transactions where id='${id}'`)).rows[0]!.d).toBe(true);
+    await expect(as(USER_A, () => db.query(`select mizan_delete_transaction('${id}')`))).rejects.toThrow();   // already gone
+    expect((await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s).toBe('0');
+    const other = '33333333-3333-3333-3333-333333333333';
+    const a1 = await bal(), c1 = await bal(other);
+    await as(USER_A, () => db.query(`select mizan_add_transfer('${acc}','${other}',900,'d21-t')`));
+    const leg = (await db.query<{ id: string }>(`select id from transactions where idempotency_key like '%d21-t:out' and deleted_at is null limit 1`)).rows[0]!.id;
+    await as(USER_A, () => db.query(`select mizan_delete_transaction('${leg}')`));
+    expect(await bal()).toBe(a1); expect(await bal(other)).toBe(c1);
+    expect((await db.query<{ n: string }>(`select count(*)::text n from transactions where idempotency_key like '%d21-t:%' and deleted_at is null`)).rows[0]!.n).toBe('0');
+  });
+  it('D22 edit reverses and re-posts: amount, currency (fx), account; transfers refuse; non-owner refuses; failure rolls back', async () => {
+    const acc = '11111111-1111-1111-1111-111111111111';
+    await db.exec(`insert into fx_rates (rate_date,currency,per_usd) values (current_date,'USD',1),(current_date,'SAR',3.75),(current_date,'EGP',50) on conflict do nothing`);
+    const bal = async () => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${acc}'`)).rows[0]!.b);
+    const b0 = await bal();
+    const id = ((await as(USER_A, () => db.query(`select mizan_add_manual_transaction($1::jsonb) id`, [JSON.stringify({ type: 'expense', account_id: acc, amount_minor: 1000, client_id: 'd22' })]))) as { rows: Array<{ id: string }> }).rows[0]!.id;
+    await as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', $1::jsonb)`, [JSON.stringify({ amount_minor: 2500, merchant: 'Fixed', category: 'Cafes' })]));
+    expect(await bal()).toBe(b0 - 2500);
+    await as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', $1::jsonb)`, [JSON.stringify({ amount_minor: 10000, currency: 'EGP' })]));   // 100 EGP = 7.50 SAR
+    expect(await bal()).toBe(b0 - 750);
+    const r = (await db.query<{ m: string; s: string; c: string }>(`select merchant m, settled_amount_minor::text s, currency c from transactions where id='${id}'`)).rows[0]!;
+    expect(r).toEqual({ m: 'Fixed', s: '750', c: 'EGP' });
+    await as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', $1::jsonb)`, [JSON.stringify({ currency: 'SAR', amount_minor: 1200 })]));
+    expect(await bal()).toBe(b0 - 1200);
+    expect((await db.query<{ s: string | null }>(`select settled_amount_minor::text s from transactions where id='${id}'`)).rows[0]!.s).toBeNull();
+    await expect(as(USER_B, () => db.query(`select mizan_edit_transaction('${id}', '{"amount_minor":5}'::jsonb)`))).rejects.toThrow();
+    await expect(as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', '{"amount_minor":0}'::jsonb)`))).rejects.toThrow();
+    await expect(as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', '{"currency":"JPY","amount_minor":500}'::jsonb)`))).rejects.toThrow(/no exchange rate/);
+    expect(await bal()).toBe(b0 - 1200);   // failed edit rolled back completely
+    await as(USER_A, () => db.query(`select mizan_add_transfer('${acc}','33333333-3333-3333-3333-333333333333',100,'d22-t')`));
+    const leg = (await db.query<{ id: string }>(`select id from transactions where idempotency_key like '%d22-t:out' and deleted_at is null limit 1`)).rows[0]!.id;
+    await expect(as(USER_A, () => db.query(`select mizan_edit_transaction('${leg}', '{"amount_minor":5}'::jsonb)`))).rejects.toThrow(/transfers cannot be edited/);
+    expect((await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s).toBe('0');
+  });
+  it('D23 custom categories: owner CRUD, private, unique per name, validated', async () => {
+    await as(USER_A, () => db.query(`insert into user_categories (user_id,name,icon) values ('${USER_A}','Pets','paw-print')`));
+    await expect(as(USER_A, () => db.query(`insert into user_categories (user_id,name) values ('${USER_A}','  pets ')`))).rejects.toThrow(/duplicate|unique/);
+    await expect(as(USER_A, () => db.query(`insert into user_categories (user_id,name) values ('${USER_A}','')`))).rejects.toThrow();
+    await expect(as(USER_B, () => db.query(`insert into user_categories (user_id,name) values ('${USER_A}','Hack')`))).rejects.toThrow();
+    expect(((await as(USER_B, () => db.query('select * from user_categories'))) as { rows: unknown[] }).rows).toHaveLength(0);
+    expect(((await as(USER_A, () => db.query('select * from user_categories'))) as { rows: unknown[] }).rows).toHaveLength(1);
+    await as(USER_A, () => db.query(`delete from user_categories`));
+    await expect(as(null, () => db.query('select * from user_categories'))).rejects.toThrow(/permission denied/);
   });
   it('D19 approve-with-category remembers the merchant, pre-fills other queued items, is owner-only, and rules are private', async () => {
     const acc = '11111111-1111-1111-1111-111111111111';

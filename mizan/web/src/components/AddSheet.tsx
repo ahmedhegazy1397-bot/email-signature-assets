@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { parseAmountToMinor } from '../lib/money';
-import { CATEGORIES } from '../lib/i18n';
+import { categoryNames, CURRENCIES } from '../lib/categories';
+import { CategorySheet } from './CategorySheet';
 import { useData, usePrefs } from '../lib/store';
 import { Field, Sheet } from './ui';
 
@@ -12,7 +13,7 @@ export function AddSheet({ initial = 'expense', onClose }: { initial?: Kind; onC
   const accounts = snap?.accounts ?? [];
   const [kind, setKind] = useState<Kind>(initial);
   const [amount, setAmount] = useState(''); const [accountId, setAccountId] = useState(accounts[0]?.id ?? ''); const [toId, setToId] = useState(accounts[1]?.id ?? '');
-  const [category, setCategory] = useState(''); const [merchant, setMerchant] = useState(''); const [date, setDate] = useState(today());
+  const [category, setCategory] = useState(''); const [currency, setCurrency] = useState(accounts[0]?.currency ?? 'SAR'); const [newCat, setNewCat] = useState(false); const [merchant, setMerchant] = useState(''); const [date, setDate] = useState(today());
   const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const [clientId] = useState(() => crypto.randomUUID()); // retry-safe: same id => server dedupes
 
@@ -30,29 +31,34 @@ export function AddSheet({ initial = 'expense', onClose }: { initial?: Kind; onC
       setBusy(false); if (ok.ok) { flash('✓'); onClose(); }
       return;
     }
-    const ok = await run(() => source.addTx({ type: kind, accountId, amountMinor: minor, merchant: merchant.trim(), category, occurredOn: date, clientId }));
+    const ok = await run(() => source.addTx({ type: kind, accountId, amountMinor: minor, merchant: merchant.trim(), category, occurredOn: date, clientId, currency }));
     setBusy(false); if (ok.ok) { flash('✓'); onClose(); }
   }
-  const cats = kind === 'income' ? CATEGORIES.filter((c) => ['Salary', 'Freelance income', 'Bonuses', 'Other income'].includes(c)) : CATEGORIES.filter((c) => !['Salary', 'Freelance income', 'Bonuses', 'Other income'].includes(c));
+  const cats = categoryNames(snap?.categories, kind === 'income' ? 'income' : 'spend');
   return (
     <Sheet title={t('addTx')} onClose={onClose}>
       <div className="mb-4 flex gap-2" role="tablist">
         {(['expense', 'income', 'transfer'] as const).map((k) => <button key={k} type="button" role="tab" aria-selected={kind === k} className="chip flex-1 justify-center" onClick={() => { setKind(k); setCategory(''); }}>{t(k === 'expense' ? 'addExpense' : k === 'income' ? 'addIncome' : 'transfer')}</button>)}
       </div>
       <form onSubmit={submit} noValidate>
-        <Field label={t('amount')}><input className="field num text-2xl font-bold" inputMode="decimal" autoComplete="off" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+        <div className="flex gap-2">
+          <div className="flex-1"><Field label={t('amount')}><input className="field num text-2xl font-bold" inputMode="decimal" autoComplete="off" placeholder="0.00" dir="ltr" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field></div>
+          {kind !== 'transfer' && <div className="w-28"><Field label={t('currency')}><select className="field" value={currency} onChange={(e) => setCurrency(e.target.value)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></Field></div>}
+        </div>
         <Field label={kind === 'transfer' ? t('from') : t('account')}>
-          <select className="field" value={accountId} onChange={(e) => setAccountId(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
+          <select className="field" value={accountId} onChange={(e) => { setAccountId(e.target.value); const a = accounts.find((x) => x.id === e.target.value); if (a) setCurrency(a.currency); }}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
         {kind === 'transfer' ? (
           <Field label={t('to')}><select className="field" value={toId} onChange={(e) => setToId(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
         ) : (<>
-          <Field label={t('category')}><select className="field" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">—</option>{cats.map((c) => <option key={c} value={c}>{t(c)}</option>)}</select></Field>
+          <Field label={t('category')}><select className="field" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">—</option>{cats.map((c) => <option key={c} value={c}>{t(c)}</option>)}</select>
+            <button type="button" className="mt-1.5 text-sm font-semibold text-brand" onClick={() => setNewCat(true)}>＋ {t('newCategory')}</button></Field>
           <Field label={t('merchant')}><input className="field" maxLength={80} value={merchant} onChange={(e) => setMerchant(e.target.value)} /></Field>
           <Field label={t('date')}><input type="date" className="field" value={date} max={today()} onChange={(e) => setDate(e.target.value)} /></Field>
         </>)}
         {err && <p role="alert" className="mb-3 text-sm font-medium text-neg">{err}</p>}
         <div className="flex gap-2"><button className="btn btn-primary flex-1" disabled={busy}>{t('save')}</button><button type="button" className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button></div>
       </form>
+      {newCat && <CategorySheet kind={kind === 'income' ? 'income' : 'spend'} onClose={() => setNewCat(false)} onCreated={setCategory} />}
     </Sheet>
   );
 }
