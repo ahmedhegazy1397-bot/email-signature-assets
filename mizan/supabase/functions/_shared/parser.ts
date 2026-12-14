@@ -12,6 +12,10 @@ export interface ParsedTransaction {
   merchantRaw: string | null;
   category: string | null;
   cardLast4: string | null;
+  /** Last 4 of the bank ACCOUNT the money left (outflows) or arrived in (inflows), e.g. Al Rajhi "من3875" / "إلى:3875". */
+  accountLast4: string | null;
+  /** Own-transfer destination account (e.g. "حوالة بين حساباتك … إلى:3875"). */
+  toAccountLast4: string | null;
   occurredOn: string | null;  // YYYY-MM-DD if present in message
   confidence: number;         // 0..1
   reviewReasons: string[];
@@ -123,10 +127,10 @@ const TYPE_RULES: Array<[TxType, RegExp]> = [
   ['card_repayment', /(credit card|بطاق\w* ائتمان\w*|بطاقه ائتمان\w*).*(payment|repay|سداد)|(payment|سداد).*(credit card|بطاقه ائتمان|بطاق\w* ائتمان)|سداد بطاق/],
   ['refund', /\brefund|reversal|reversed|مرتجع|استرداد|استرجاع|اعاده مبلغ|عكس عمليه/],
   ['cash_withdrawal', /cash withdrawal|atm withdrawal|\batm\b.*withdraw|withdraw.*\batm\b|سحب نقدي|سحب\W{0,3}صراف|سحب من الصراف/],
-  ['transfer_in', /incoming transfer|received (?:a )?transfer|transfer received|حواله.{0,25}?وارد|استلام حواله|تم استلام|وارد(?:ه)? من/],
-  ['transfer_out', /outgoing transfer|transfer(?:red)? to|sent to|حواله.{0,25}?صادر|حواله بين حساباتك|تحويل (?:الي|الى|الي)|تم تحويل|صادر(?:ه)? الي/],
+  ['transfer_in', /incoming transfer|received (?:a )?transfer|transfer received|حواله.{0,25}?وارد|تحويل.{0,15}?وارد|استلام حواله|تم استلام|وارد(?:ه)? من/],
+  ['transfer_out', /outgoing transfer|transfer(?:red)? to|sent to|حواله.{0,25}?صادر|تحويل.{0,15}?صادر|حواله بين حساباتك|تحويل بين حساباتك|تحويل (?:الي|الى|الي)|تم تحويل|صادر(?:ه)? الي/],
   ['income', /salary|payroll|راتب|رواتب|deposit|credited|credit of|ايداع|تم ايداع|اضافه مبلغ/],
-  ['expense', /purchase|pos\b|spent|debited|debit of|paid|payment|شراء|عمليه شراء|مشتريات|خصم|دفع|سداد|نقاط بيع/],
+  ['expense', /purchase|pos\b|spent|debited|debit of|paid|payment|\bfees?\b|شراء|عمليه شراء|مشتريات|خصم|دفع|سداد|نقاط بيع|مدفوعات|رسوم|عموله/],
 ];
 
 function detectType(f: string): TxType | null {
@@ -141,6 +145,19 @@ function findCardLast4(f: string): string | null {
     /(?:\*{2,}|x{2,}|×+|•{2,})\s*(\d{4})\b/i.exec(f) ||
     /(?:card|بطاقه|بطاقة|مدى|mada|visa|mastercard)[^\n\d]{0,20}(?:ending|ends|رقم|\*+|:)?\s*(?:in|with|\s)*(\d{4})\b/i.exec(f);
   return m ? m[1]! : null;
+}
+
+/** A bare 4-digit account reference ends its line (or is followed by ";name"), so amounts like "من 1500 ريال" never match. */
+const END4 = '(\\d{4})(?=\\s*(?:[;؛\\n\\r]|$))';
+const FROM_ACC = new RegExp(`(?:^|\\s)(?:من|from)\\s*[:：]?\\s*\\**${END4}`, 'im');
+const TO_ACC = new RegExp(`(?:^|\\s)(?:[اإأ]لى|[اإأ]لي|لـ|to)\\s*[:：]?\\s*\\**${END4}`, 'im');
+const ANY_ACC = /(?:حساب\S*|a\/c|acct|account)\s*(?:رقم|no\.?|number|ending(?: in)?)?\s*[:：]?\s*[*x•]*\s*(\d{4})\b/i;
+
+function findAccounts(s: string, inflow: boolean): { account: string | null; to: string | null } {
+  const from = FROM_ACC.exec(s)?.[1] ?? null;
+  const to = TO_ACC.exec(s)?.[1] ?? null;
+  const any = ANY_ACC.exec(s)?.[1] ?? null;
+  return { account: inflow ? (to ?? any) : (from ?? any), to };
 }
 
 function validDate(y: number, mo: number, d: number): number | null {
@@ -180,13 +197,16 @@ function titleCase(s: string): string {
   return s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 }
 
-function findMerchant(s: string): string | null {
-  const labelled = /(?:merchant|المتجر|التاجر|لدى|لدي|لـ)\s*[:：]?\s*([^\n\r]+)/i.exec(s);
+function findMerchant(s: string, inflow = false): string | null {
+  // Counterparty on its own line: sender for inflows ("من:Ahmed"), recipient for outflows ("إلى:Sara"); never bare account digits.
+  const party = (inflow ? /(?:^|\n)\s*(?:من|from)\s*[:：]\s*(?!\**\d+\s*(?:\n|$))([^\n\r]+)/i : /(?:^|\n)\s*(?:[اإأ]لى|[اإأ]لي|المستفيد|to|beneficiary)\s*[:：]\s*(?!\**\d+\s*(?:\n|$))([^\n\r]+)/i).exec(s);
+  const labelled = /(?:merchant|biller|المتجر|التاجر|لدى|لدي|لـ|المفوتر|مفوتر|الجه[ةه]|الخدم[ةه])\s*[:：]?\s*([^\n\r]+)/i.exec(s) ?? party;
   const inline = /\b(?:at|from|to)\s+([A-Za-z0-9][^\n\r,.;]*?)(?=\s+(?:on|via|card|date|using|with|amount|sar|egp|usd)\b|[,.;\n\r]|$)/i.exec(s)
     || /(?:^|\s)من\s*([A-Za-z][^\n\r,.;]*)/.exec(s)
     || /(?:^|\s)(?:من|الى|إلى|الي)\s+([^\n\r,.;]+?)(?=\s+(?:بتاريخ|بطاقه|بطاقة|في|على|مبلغ)\b|[,.;\n\r]|$)/.exec(s);
   let raw = (labelled?.[1] ?? inline?.[1] ?? '').trim().replace(/^\d{3,}\s*[;؛:]\s*/, '');
-  raw = raw.replace(/\s*(?:\*{2,}|x{2,}\d|•{2,}).*$/i, '').replace(/\s+(card|date|amount|بطاقة|بطاقه|التاريخ|تاريخ|المبلغ)(?![\p{L}])(.*)$/iu, '').trim();
+  if (/^(?:حساب|your account)/i.test(raw)) raw = '';
+  raw = raw.replace(/\s+(?:في|on)\s+\d.*$/i, '').replace(/\s*(?:\*{2,}|x{2,}\d|•{2,}).*$/i, '').replace(/\s+(card|date|amount|بطاقة|بطاقه|التاريخ|تاريخ|المبلغ)(?![\p{L}])(.*)$/iu, '').trim();
   return raw ? raw.slice(0, 80) : null;
 }
 
@@ -212,31 +232,36 @@ export function parseMessage(sanitised: string, ref: Date = new Date()): ParseRe
   let currency = amt.currency;
   if (!currency) { currency = 'SAR'; reasons.push('currency_assumed'); }
 
-  const merchantRaw = ['expense', 'refund'].includes(type) || type === 'income' || type === 'transfer_out' || type === 'transfer_in'
-    ? findMerchant(sanitised) : null;
+  const inflow = type === 'income' || type === 'transfer_in' || type === 'refund';
+  const merchantRaw = ['expense', 'refund', 'income', 'transfer_out', 'transfer_in'].includes(type) ? findMerchant(sanitised, inflow) : null;
   const hit = matchMerchant(merchantRaw);
   const merchant = hit ? hit.name : merchantRaw ? titleCase(merchantRaw) : null;
   let category = hit?.category ?? DEFAULT_CATEGORY[type] ?? null;
   if (type === 'income' && /salary|payroll|راتب|رواتب/.test(f)) category = 'Salary';
-  if (type === 'expense' && !hit) { category = null; reasons.push(merchantRaw ? 'unknown_merchant' : 'missing_merchant'); }
+  const fees = type === 'expense' && !hit && /(?:^|\s)(?:خصم )?(?:رسوم|عموله)|\bfees?\b|\bcommission\b/.test(f) && !/شراء|purchase/.test(f);
+  if (fees && !merchantRaw) category = 'Bank fees';
+  else if (type === 'expense' && !hit) { category = null; reasons.push(merchantRaw ? 'unknown_merchant' : 'missing_merchant'); }
   if (hit && !hit.exact) reasons.push('fuzzy_merchant');
 
   const cardLast4 = findCardLast4(normalizeDigits(sanitised));
+  const accs = findAccounts(normalizeDigits(sanitised), inflow);
+  const accountLast4 = accs.account;
+  const toAccountLast4 = /بين حساباتك|between your accounts|own accounts/.test(f) ? accs.to : null;
   const occurredOn = findDate(sanitised, ref);
   if (amt.includesFees) reasons.push('includes_fees');
   if (/بين حساباتك/.test(f)) reasons.push('own_transfer');
-  if (!cardLast4) reasons.push('missing_card');
+  if (!cardLast4 && !accountLast4) reasons.push('missing_card');
   if (!occurredOn) reasons.push('missing_date');
 
   let confidence = 0.5;
   if (hit?.exact) confidence += 0.25; else if (hit) confidence += 0.12;
-  if (cardLast4) confidence += 0.1;
+  if (cardLast4 || accountLast4) confidence += 0.1;
   if (occurredOn) confidence += 0.05;
   if (!reasons.includes('currency_assumed')) confidence += 0.1;
   if (type === 'income' || type === 'cash_withdrawal') confidence += 0.15 - (hit ? 0.15 : 0);
   confidence = Math.min(0.99, Math.round(confidence * 100) / 100);
 
-  return { ok: true, type, amountMinor: minor, currency, merchant, merchantRaw, category, cardLast4, occurredOn, confidence, reviewReasons: reasons };
+  return { ok: true, type, amountMinor: minor, currency, merchant, merchantRaw, category, cardLast4, accountLast4, toAccountLast4, occurredOn, confidence, reviewReasons: reasons };
 }
 
 /** Auto-validate only when confident and nothing blocking is flagged. */

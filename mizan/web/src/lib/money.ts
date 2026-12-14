@@ -22,3 +22,12 @@ export function formatMoney(minor: number, currency: string, locale: string, opt
 
 /** Minor units -> plain editable text such as "93.75" (integer math only). */
 export function minorToInput(minor: number): string { const a = Math.abs(minor); return `${Math.trunc(a / 100)}.${String(a % 100).padStart(2, '0')}`; }
+
+/** Like parseAmountToMinor but allows zero and a leading minus (a balance, e.g. a credit card that is owed). */
+export function parseBalanceToMinor(input: string): number | null {
+  const s = input.trim().replace(/^[-−‎‏]+/, (m) => (m.includes('-') || m.includes('−') ? '-' : ''));
+  const neg = s.startsWith('-'); const body = neg ? s.slice(1) : s;
+  if (/^[0٠]+([.٫,][0٠]{1,2})?$/.test(body.trim())) return 0;
+  const v = parseAmountToMinor(body);
+  return v === null ? null : neg ? -v : v;
+}

@@ -27,6 +27,7 @@ beforeAll(async () => {
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000004_mizan_currency_guard.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000005_mizan_merchant_rules.sql', import.meta.url), 'utf8'));
   await db.exec(readFileSync(new URL('../supabase/migrations/20261205000006_mizan_fx_edit_categories.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261214000008_mizan_accounts_adjustments.sql', import.meta.url), 'utf8'));
   await db.exec(`
     insert into financial_accounts (id, user_id, name, account_type, currency, card_last4, opening_balance_minor) values
       ('11111111-1111-1111-1111-111111111111', '${USER_A}', 'Visa', 'bank', 'SAR', '1234', 100000),
@@ -44,11 +45,12 @@ function pgStore(): IngestStore {
     },
     async countRecentEvents(id, since) { return Number((await q('select count(*) c from import_events where device_id=$1 and created_at>=$2', [id, since]))[0].c); },
     async resolveAccount(u, d, l) { return (await q('select mizan_resolve_account($1,$2,$3) a', [u, d, l]))[0].a; },
+    async findAccountByDigits(u, l) { return (await q('select mizan_find_account_by_digits($1,$2) a', [u, l]))[0].a; },
     async hasNearDuplicate(u, f, at, w) { return (await q('select mizan_has_near_duplicate($1,$2,$3,$4) r', [u, f, at, w]))[0].r; },
     async insert(rec) {
       const p = { user_id: rec.userId, device_id: rec.deviceId, account_id: rec.accountId, idempotency_key: rec.idempotencyKey, fuzzy_key: rec.fuzzyKey, status: rec.status,
         received_at: rec.receivedAt, possible_duplicate: rec.possibleDuplicate, type: rec.parsed.type, amount_minor: rec.parsed.amountMinor, currency: rec.parsed.currency,
-        merchant: rec.parsed.merchant, category: rec.parsed.category, card_last4: rec.parsed.cardLast4, occurred_on: rec.parsed.occurredOn, confidence: rec.parsed.confidence, review_reasons: rec.parsed.reviewReasons };
+        merchant: rec.parsed.merchant, category: rec.parsed.category, card_last4: rec.parsed.cardLast4, counter_account_id: rec.counterAccountId ?? null, occurred_on: rec.parsed.occurredOn, confidence: rec.parsed.confidence, review_reasons: rec.parsed.reviewReasons };
       const r = (await q('select mizan_ingest_transaction($1::jsonb) r', [JSON.stringify(p)]))[0].r;
       return { kind: r.duplicate ? 'duplicate' : 'created', id: r.id };
     },
@@ -289,5 +291,56 @@ describe('PostgreSQL integration (PGlite): schema, ledger, RLS, ingestion', () =
     await expect(as(null, () => db.query(`select mizan_find_merchant_rule('${USER_A}','x')`))).rejects.toThrow(/permission denied/);
     await as(USER_A, () => db.query('delete from merchant_rules'));   // owner can forget rules
     expect((await db.query<{ n: string }>('select count(*)::text n from merchant_rules')).rows[0]!.n).toBe('0');
+  });
+
+  it('D24 accounts: match by account digits; own transfer from one SMS posts both legs; card repayment pairs bank->card', async () => {
+    const ACC2 = '55555555-5555-5555-5555-555555555555', CC = '66666666-6666-6666-6666-666666666666';
+    token = (await as(USER_A, async () => (await db.query<{ t: string }>(`select mizan_create_device('iPhone 2') t`)).rows[0]!.t)) as string;
+    await db.exec(`insert into financial_accounts (id, user_id, name, account_type, currency, opening_balance_minor) values ('${ACC2}', '${USER_A}', 'Savings', 'savings', 'SAR', 500000);
+      insert into financial_accounts (id, user_id, name, account_type, currency, card_last4) values ('${CC}', '${USER_A}', 'Visa CC', 'credit_card', 'SAR', '0371');`);
+    await as(USER_A, () => db.query(`select mizan_update_account('${ACC2}', '{"account_last4":"4556"}'::jsonb)`));
+    await as(USER_A, () => db.query(`select mizan_update_account('11111111-1111-1111-1111-111111111111', '{"account_last4":"3875"}'::jsonb)`));
+    // digits already used by another account are refused
+    await expect(as(USER_A, () => db.query(`select mizan_update_account('${ACC2}', '{"card_last4":"3875"}'::jsonb)`))).rejects.toThrow(/another account/);
+    const bal = async (id: string) => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${id}'`)).rows[0]!.b);
+    const sum = async () => (await db.query<{ s: string }>('select coalesce(sum(amount_minor),0)::text s from ledger_postings')).rows[0]!.s;
+    const a0 = await bal('11111111-1111-1111-1111-111111111111'), s0 = await bal(ACC2);
+    const own = await handleIngest({ method: 'POST', headers: { authorization: `Bearer ${token}` }, bodyText: body('حوالة بين حساباتك\nمبلغ:2000SR\nمن:4556\nإلى:3875\n22:24 8/12/26', 3) }, pgStore());
+    expect(own.status).toBe(201); expect(own.body).toMatchObject({ status: 'validated', paired: true });
+    expect(await bal(ACC2)).toBe(s0 - 200000); expect(await bal('11111111-1111-1111-1111-111111111111')).toBe(a0 + 200000); expect(await sum()).toBe('0');
+    // salary routed by "إلى:3875" (no card in message)
+    const sal = await handleIngest({ method: 'POST', headers: { authorization: `Bearer ${token}` }, bodyText: body('إيداع راتب\nمبلغ:SAR 100\nإلى:3875\n14/12/26', 4) }, pgStore());
+    expect(sal.status).toBe(201);
+    expect((await db.query<{ a: string }>(`select account_id a from transactions where id='${sal.body['id']}'`)).rows[0]!.a).toBe('11111111-1111-1111-1111-111111111111');
+    // card repayment: leaves the bank account (3875), arrives on the credit card (0371)
+    const cc0 = await bal(CC), a1 = await bal('11111111-1111-1111-1111-111111111111');
+    const rep = await handleIngest({ method: 'POST', headers: { authorization: `Bearer ${token}` }, bodyText: body('سداد بطاقة ائتمانية\nبطاقة:0371\nمبلغ:SAR 900\nمن:3875\n14/12/26', 5) }, pgStore());
+    expect(rep.body).toMatchObject({ paired: true, status: 'validated' });
+    expect(await bal(CC)).toBe(cc0 + 90000); expect(await bal('11111111-1111-1111-1111-111111111111')).toBe(a1 - 90000);
+    // deleting one leg removes both
+    await as(USER_A, () => db.query(`select mizan_delete_transaction('${own.body['id']}')`));
+    expect(await bal(ACC2)).toBe(s0); expect(await sum()).toBe('0');
+  });
+  it('D25 set balance records a reversible adjustment, not income/expense; no-op when equal; owner-only; not editable', async () => {
+    const ACC = '11111111-1111-1111-1111-111111111111';
+    const bal = async () => Number((await db.query<{ b: string }>(`select balance_minor::text b from account_balances where account_id='${ACC}'`)).rows[0]!.b);
+    const before = await bal();
+    const id = (await as(USER_A, async () => (await db.query<{ id: string }>(`select mizan_set_account_balance('${ACC}', 1234567, 'bank app', 'c1') id`)).rows[0]!.id)) as string;
+    expect(await bal()).toBe(1234567);
+    const t = (await db.query<{ type: string; amount_minor: string; category: string }>(`select type, amount_minor::text, category from transactions where id='${id}'`)).rows[0]!;
+    expect(t).toEqual({ type: before < 1234567 ? 'adjustment_in' : 'adjustment_out', amount_minor: String(Math.abs(1234567 - before)), category: 'Balance adjustment' });
+    expect((await db.query<{ k: string }>(`select distinct counter_kind k from ledger_postings where transaction_id='${id}' and counter_kind is not null`)).rows[0]!.k).toBe('adjustment');
+    // same client id = idempotent; equal balance = nothing recorded
+    await as(USER_A, () => db.query(`select mizan_set_account_balance('${ACC}', 1234567, null, 'c1')`));
+    expect((await as(USER_A, async () => (await db.query<{ id: string | null }>(`select mizan_set_account_balance('${ACC}', 1234567) id`)).rows[0]!.id))).toBeNull();
+    // lower it (negative balances allowed, e.g. credit cards)
+    await as(USER_A, () => db.query(`select mizan_set_account_balance('${ACC}', -500)`)); expect(await bal()).toBe(-500);
+    await expect(as(USER_B, () => db.query(`select mizan_set_account_balance('${ACC}', 0)`))).rejects.toThrow(/not found/);
+    await expect(as(USER_A, () => db.query(`select mizan_edit_transaction('${id}', '{"amount_minor": 5}'::jsonb)`))).rejects.toThrow();
+    await as(USER_A, () => db.query(`select mizan_delete_transaction('${id}')`));
+    expect((await db.query<{ s: string }>('select sum(amount_minor)::text s from ledger_postings')).rows[0]!.s).toBe('0');
+    // archive hides the account from matching
+    await as(USER_A, () => db.query(`select mizan_archive_account('55555555-5555-5555-5555-555555555555')`));
+    expect((await db.query<{ a: string | null }>(`select mizan_find_account_by_digits('${USER_A}', '4556') a`)).rows[0]!.a).toBeNull();
   });
 });

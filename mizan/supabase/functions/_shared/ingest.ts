@@ -10,6 +10,8 @@ export interface IngestRecord {
   userId: string; deviceId: string; accountId: string;
   idempotencyKey: string; fuzzyKey: string;
   parsed: ParsedTransaction; status: 'validated' | 'pending_review';
+  /** Set when the other side is also one of the owner's accounts (own transfer, card repayment): the DB records both legs. */
+  counterAccountId?: string | null;
   receivedAt: string; possibleDuplicate: boolean;
 }
 export type InsertOutcome = { kind: 'created'; id: string } | { kind: 'duplicate'; id: string };
@@ -19,6 +21,8 @@ export interface IngestStore {
   findDeviceByTokenHash(hash: string): Promise<Device | null>;
   countRecentEvents(deviceId: string, sinceIso: string): Promise<number>;
   resolveAccount(userId: string, deviceId: string, cardLast4: string | null): Promise<string | null>;
+  /** Account whose card OR account number ends in these 4 digits (no device-default fallback). */
+  findAccountByDigits?(userId: string, last4: string): Promise<string | null>;
   hasNearDuplicate(userId: string, fuzzyKey: string, receivedAt: string, windowSec: number): Promise<boolean>;
   insert(rec: IngestRecord): Promise<InsertOutcome>;
   /** Owner-defined merchant -> category rule (set when approving in the review queue). Optional enhancement. */
@@ -103,27 +107,38 @@ export async function handleIngest(req: IngestRequest, store: IngestStore, now: 
     } catch { /* rules are an enhancement only */ }
   }
 
-  // 6. Account mapping
-  let accountId: string | null;
-  try { accountId = await store.resolveAccount(device.userId, device.id, tx.cardLast4); }
-  catch { return done(res(503, { ok: false, code: 'service_unavailable', retryable: true })); }
-  if (!accountId) return done(res(422, { ok: false, code: 'account_unmapped', card_last4: tx.cardLast4 }));
+  // 6. Account mapping: card digits, then account digits (a card repayment leaves the bank ACCOUNT, so account first), then device default.
+  let accountId: string | null = null;
+  let counterAccountId: string | null = null;
+  try {
+    const order = tx.type === 'card_repayment' ? [tx.accountLast4, tx.cardLast4] : [tx.cardLast4, tx.accountLast4];
+    if (store.findAccountByDigits) for (const d of order) { if (d && (accountId = await store.findAccountByDigits(device.userId, d))) break; }
+    accountId ??= await store.resolveAccount(device.userId, device.id, store.findAccountByDigits ? null : tx.cardLast4);
+    const other = tx.type === 'card_repayment' ? tx.cardLast4 : tx.toAccountLast4;
+    if (accountId && other && store.findAccountByDigits && (tx.type === 'card_repayment' || tx.reviewReasons.includes('own_transfer'))) {
+      const c = await store.findAccountByDigits(device.userId, other);
+      if (c && c !== accountId) counterAccountId = c;
+    }
+  } catch { return done(res(503, { ok: false, code: 'service_unavailable', retryable: true })); }
+  if (!accountId) return done(res(422, { ok: false, code: 'account_unmapped', card_last4: tx.cardLast4, account_last4: tx.accountLast4 }));
+  // Both sides are the owner's own accounts: nothing is ambiguous, so it is recorded as a transfer, not left for review.
+  if (counterAccountId) tx = { ...tx, reviewReasons: tx.reviewReasons.filter((r) => r !== 'own_transfer' && r !== 'missing_card') };
 
   // 7. Idempotency (retry of same message) + near-duplicate heuristic (flag, don't drop)
   const idempotencyKey = await sha256Hex(`${device.id}|${receivedAt}|${clean}`);
   const fuzzyKey = await sha256Hex(`${accountId}|${tx.type}|${tx.amountMinor}|${tx.currency}|${tx.merchant ?? ''}|${tx.cardLast4 ?? ''}`);
-  const status = reviewStatus(tx);
+  const status = counterAccountId ? 'validated' : reviewStatus(tx);
   try {
     const possibleDuplicate = await store.hasNearDuplicate(device.userId, fuzzyKey, receivedAt, LIMITS.nearDupWindowSec);
     const out = await store.insert({
       userId: device.userId, deviceId: device.id, accountId, idempotencyKey, fuzzyKey,
-      parsed: tx, status: possibleDuplicate ? 'pending_review' : status, receivedAt, possibleDuplicate,
+      parsed: tx, status: possibleDuplicate ? 'pending_review' : status, receivedAt, possibleDuplicate, counterAccountId,
     });
     await store.touchDevice(device.id).catch(() => undefined);
     if (out.kind === 'duplicate') return done(res(200, { ok: true, duplicate: true, id: out.id }));
     return done(res(201, {
       ok: true, duplicate: false, id: out.id, status: possibleDuplicate ? 'pending_review' : status,
-      possible_duplicate: possibleDuplicate, type: tx.type, amount_minor: tx.amountMinor, currency: tx.currency,
+      possible_duplicate: possibleDuplicate, paired: Boolean(counterAccountId), type: tx.type, amount_minor: tx.amountMinor, currency: tx.currency,
       merchant: tx.merchant, category: tx.category, confidence: tx.confidence, review_reasons: tx.reviewReasons,
     }));
   } catch {

@@ -43,7 +43,7 @@ export function EditSheet({ tx, onClose }: { tx: Tx; onClose: () => void }) {
           {err && <p role="alert" className="mb-3 text-sm font-medium text-neg">{err}</p>}
           <div className="flex gap-2"><button className="btn btn-primary flex-1" disabled={busy}>{busy ? t('saving') : t('save')}</button><button type="button" className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button></div>
         </form>
-      ) : <p className="mb-4 rounded-2xl bg-mint p-3 text-sm">{isTransfer ? t('transferNoEdit') : tx.merchant}</p>}
+      ) : <p className="mb-4 rounded-2xl bg-mint p-3 text-sm">{isTransfer ? t('transferNoEdit') : tx.type.startsWith('adjustment') ? t('adjustHint') : tx.merchant}</p>}
       <div className="mt-4 border-t border-line pt-4">
         {confirm ? (
           <div className="grid gap-2"><p className="text-sm font-medium">{t('confirmDeleteTx')}</p>

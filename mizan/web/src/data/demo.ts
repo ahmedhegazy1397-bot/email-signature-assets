@@ -6,9 +6,9 @@ export function createDemoSource(): DataSource {
   const now = new Date();
   const iso = (daysAgo: number, h = 12) => { const d = new Date(now); d.setUTCDate(d.getUTCDate() - daysAgo); d.setUTCHours(h, 0, 0, 0); return d.toISOString(); };
   const accounts: Array<Account & { opening: number }> = [
-    { id: 'd-visa', name: 'Demo Bank — Visa', type: 'bank', currency: 'SAR', last4: '1234', balanceMinor: 0, opening: 1_200_000 },
-    { id: 'd-cash', name: 'Demo Cash', type: 'cash', currency: 'SAR', last4: null, balanceMinor: 0, opening: 80_000 },
-    { id: 'd-save', name: 'Demo Savings', type: 'savings', currency: 'SAR', last4: null, balanceMinor: 0, opening: 2_500_000 },
+    { id: 'd-visa', name: 'Demo Bank — Visa', type: 'bank', currency: 'SAR', last4: '1234', accountLast4: '3875', balanceMinor: 0, opening: 1_200_000 },
+    { id: 'd-cash', name: 'Demo Cash', type: 'cash', currency: 'SAR', last4: null, accountLast4: null, balanceMinor: 0, opening: 80_000 },
+    { id: 'd-save', name: 'Demo Savings', type: 'savings', currency: 'SAR', last4: null, accountLast4: '4556', balanceMinor: 0, opening: 2_500_000 },
   ];
   const txs: Tx[] = [];
   let n = 0;
@@ -70,7 +70,14 @@ export function createDemoSource(): DataSource {
     async deleteTx(id) { const i = txs.findIndex((x) => x.id === id); if (i >= 0) txs.splice(i, 1); },
     async addCategory(name, icon, kind) { categories.push({ id: `c${++n}`, name: name.trim(), icon, kind }); },
     async deleteCategory(id) { const i = categories.findIndex((x) => x.id === id); if (i >= 0) categories.splice(i, 1); },
-    async addAccount(a) { accounts.push({ id: `d-${++n}`, name: a.name, type: a.type, currency: a.currency, last4: a.last4 || null, balanceMinor: 0, opening: a.openingMinor }); },
+    async addAccount(a) { accounts.push({ id: `d-${++n}`, name: a.name, type: a.type, currency: a.currency, last4: a.last4 || null, accountLast4: a.accountLast4 || null, balanceMinor: 0, opening: a.openingMinor }); },
+    async updateAccount(id, p) { const a = accounts.find((x) => x.id === id); if (!a) return;
+      const taken = (d: string) => accounts.some((o) => o.id !== id && (o.last4 === d || o.accountLast4 === d));
+      if ((p.last4 && taken(p.last4)) || (p.accountLast4 && taken(p.accountLast4))) throw new Error('these digits already belong to another account');
+      if (p.name !== undefined) a.name = p.name; if (p.type !== undefined) a.type = p.type; if (p.last4 !== undefined) a.last4 = p.last4 || null; if (p.accountLast4 !== undefined) a.accountLast4 = p.accountLast4 || null; },
+    async setBalance(id, target, note) { recompute(); const a = accounts.find((x) => x.id === id); if (!a) return; const diff = target - a.balanceMinor; if (diff === 0) return; const at = new Date().toISOString();
+      txs.unshift({ id: `demo-${++n}`, accountId: id, type: diff > 0 ? 'adjustment_in' : 'adjustment_out', amountMinor: Math.abs(diff), currency: a.currency, merchant: note || null, category: 'Balance adjustment', receivedAt: at, occurredOn: at.slice(0, 10), status: 'validated', confidence: 1, reasons: [], possibleDuplicate: false, source: 'manual' }); },
+    async archiveAccount(id) { const i = accounts.findIndex((x) => x.id === id); if (i >= 0) accounts.splice(i, 1); },
     async addGoal(g) { goals.push({ id: `g${++n}`, name: g.name, emoji: g.emoji || null, currency: g.currency, targetMinor: g.targetMinor, savedMinor: 0, targetDate: g.targetDate || null }); },
     async contribute(id, amt) { const g = goals.find((x) => x.id === id); if (g) g.savedMinor += amt; },
     async deleteGoal(id) { const i = goals.findIndex((x) => x.id === id); if (i >= 0) goals.splice(i, 1); },

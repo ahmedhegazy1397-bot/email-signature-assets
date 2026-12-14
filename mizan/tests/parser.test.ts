@@ -149,4 +149,31 @@ describe('real-format bank messages (Al Rajhi style)', () => {
     expect(ok('شراء بـSR 5\nلـX\n14/12/26').occurredOn).toBe('2026-12-14');
     expect(ok('شراء بـSR 5\nلـX\n26/12/13').occurredOn).toBe('2026-12-13');
   });
+  it('R11 own transfer carries both account digits', () => {
+    expect(ok('حوالة بين حساباتك\nمبلغ:2000SR\nمن:4556\nإلى:3875\n22:24 8/12/26')).toMatchObject({ accountLast4: '4556', toAccountLast4: '3875' });
+  });
+});
+
+// Other message kinds (synthetic, modelled on the real Al Rajhi layout and common Egyptian bank wording).
+describe('more message formats', () => {
+  const ok = (m: string) => { const r = real(m); if (!r.ok) throw new Error('parse failed: ' + r.code); return r; };
+  const C: Array<[string, string, Record<string, unknown>, string?]> = [
+    ['F01 salary deposit', 'إيداع راتب\nمبلغ:SAR 12000\nإلى:3875\n26/12/01 08:10', { type: 'income', amountMinor: 1200000, category: 'Salary', accountLast4: '3875', occurredOn: '2026-12-01' }, 'validated'],
+    ['F02 incoming internal transfer', 'حوالة داخلية واردة\nبـSR 500\nمن:Ahmed Ali\nإلى:3875\n14/12/26 10:00', { type: 'transfer_in', amountMinor: 50000, merchant: 'Ahmed Ali', accountLast4: '3875' }],
+    ['F03 incoming local transfer', 'حوالة محلية واردة\nمبلغ:SAR 1500\nمن:Mohamed\nمصرف:الأهلي\nإلى:3875\n14/12/26 10:00', { type: 'transfer_in', amountMinor: 150000, merchant: 'Mohamed', accountLast4: '3875' }],
+    ['F04 outgoing local transfer with fee line', 'حوالة محلية صادرة\nمصرف:الأهلي\nبـSR 1000\nمن:3875\nإلى:Sara\nرسوم:SR 0.58\n14/12/26 10:00', { type: 'transfer_out', amountMinor: 100000, merchant: 'Sara', accountLast4: '3875' }],
+    ['F05 bill payment (biller)', 'سداد فاتورة\nبـSR 230\nمفوتر:STC\nمن3875\n14/12/26 10:00', { type: 'expense', amountMinor: 23000, merchant: 'STC', category: 'Utilities', accountLast4: '3875' }, 'validated'],
+    ['F06 government payment', 'مدفوعات سداد\nالخدمة:المرور\nمبلغ:SAR 300\nمن:3875\n14/12/26', { type: 'expense', amountMinor: 30000, accountLast4: '3875' }, 'pending_review'],
+    ['F07 cash deposit', 'إيداع نقدي\nمبلغ:SAR 2000\nحساب:3875\n14/12/26', { type: 'income', amountMinor: 200000, accountLast4: '3875' }],
+    ['F08 bank fee', 'خصم رسوم\nمبلغ:SAR 5.75\nمن:3875\n14/12/26', { type: 'expense', amountMinor: 575, category: 'Bank fees', accountLast4: '3875' }],
+    ['F09 credit card repayment', 'سداد بطاقة ائتمانية\nبطاقة:0371\nمبلغ:SAR 900\nمن:3875\n14/12/26', { type: 'card_repayment', amountMinor: 90000, cardLast4: '0371', accountLast4: '3875' }],
+    ['F10 incoming transfer (تحويل وارد)', 'تحويل وارد\nمبلغ:SAR 300\nمن:Khaled\nالى:3875\n14/12/26', { type: 'transfer_in', amountMinor: 30000, merchant: 'Khaled' }],
+    ['F11 Egyptian debit wording', 'تم خصم مبلغ 250.00 جنيه من حسابك رقم ***4321 لدى VODAFONE في 14/12/2026', { type: 'expense', amountMinor: 25000, currency: 'EGP', merchant: 'Vodafone', accountLast4: '4321', occurredOn: '2026-12-14' }],
+    ['F12 Egyptian credit wording', 'تم إضافة مبلغ 5,000.00 جنيه إلى حسابك رقم ***4321 في 14/12/2026', { type: 'income', amountMinor: 500000, currency: 'EGP', merchant: null, accountLast4: '4321' }],
+    ['F13 online purchase keeps card AND account', 'شراء انترنت بـSR 45\nعبر3628;مدى-ابل باي\nمن3875\nلـNoon\n14/12/26 12:00', { type: 'expense', cardLast4: '3628', accountLast4: '3875', merchant: 'Noon' }],
+  ];
+  for (const [id, msg, want, status] of C) it(id, () => { const r = ok(msg); expect(r).toMatchObject(want); if (status) expect(reviewStatus(r)).toBe(status); });
+  it('F14 a 4-digit AMOUNT after من is not mistaken for an account', () => {
+    expect(ok('خصم مبلغ من 1500 ريال لدى IKEA').accountLast4).toBeNull();
+  });
 });

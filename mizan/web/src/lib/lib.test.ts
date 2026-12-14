@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney, parseAmountToMinor } from './money';
+import { formatMoney, parseAmountToMinor, parseBalanceToMinor } from './money';
 import { addMonths, goalStatus, groupByDay, monthTotals, percent, signedMinor, spendingByCategory, trend } from './analytics';
 import type { Tx } from './types';
 
@@ -37,4 +37,16 @@ describe('analytics', () => {
     expect(percent(5, 0)).toBe(0);
   });
   it('groups by day preserving order', () => { expect(groupByDay([tx({ occurredOn: '2026-12-05' }), tx({ occurredOn: '2026-12-05' }), tx({ occurredOn: '2026-12-04' })]).map((g) => g.items.length)).toEqual([2, 1]); });
+});
+
+describe('balance input', () => {
+  it('accepts zero, negatives and Arabic digits; rejects junk', () => {
+    expect(parseBalanceToMinor('0')).toBe(0); expect(parseBalanceToMinor('0.00')).toBe(0);
+    expect(parseBalanceToMinor('-150.5')).toBe(-15050); expect(parseBalanceToMinor('١٬٢٣٤٫٥٠')).toBe(123450);
+    expect(parseBalanceToMinor('abc')).toBeNull(); expect(parseBalanceToMinor('1.234')).toBeNull();
+  });
+  it('adjustments move the balance in the right direction', () => {
+    expect(signedMinor({ type: 'adjustment_in', amountMinor: 500 })).toBe(500);
+    expect(signedMinor({ type: 'adjustment_out', amountMinor: 500 })).toBe(-500);
+  });
 });

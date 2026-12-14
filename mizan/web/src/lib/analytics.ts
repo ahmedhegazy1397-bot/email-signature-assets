@@ -1,6 +1,8 @@
 import type { Goal, Tx } from './types';
 
-export const INFLOW = new Set(['income', 'refund', 'transfer_in']);
+export const INFLOW = new Set(['income', 'refund', 'transfer_in', 'adjustment_in']);
+/** Moves money without being income or spending. */
+export const NEUTRAL = new Set(['transfer_in', 'transfer_out', 'adjustment_in', 'adjustment_out']);
 /** Signed effect on the account balance. */
 export function signedMinor(t: Pick<Tx, 'type' | 'amountMinor'>): number { return INFLOW.has(t.type) ? t.amountMinor : -t.amountMinor; }
 

@@ -16,7 +16,7 @@ export function createLiveSource(userId: string, email: string | null): DataSour
     async load(): Promise<Snapshot> {
       const [bal, acc, tx, goals, dev, cats] = await Promise.all([
         db.from('account_balances').select('account_id,name,currency,balance_minor'),
-        db.from('financial_accounts').select('id,account_type,card_last4,archived'),
+        db.from('financial_accounts').select('id,account_type,card_last4,account_last4,archived'),
         db.from('transactions').select('id,account_id,type,amount_minor,currency,merchant,category,received_at,occurred_on,review_status,confidence,review_reasons,possible_duplicate,source,settled_amount_minor,settled_currency').is('deleted_at', null).order('received_at', { ascending: false }).limit(1000),
         db.from('savings_goals').select('id,name,emoji,currency,target_minor,saved_minor,target_date').eq('archived', false).order('created_at'),
         db.from('import_devices').select('id,name,created_at,last_used_at,revoked_at').order('created_at', { ascending: false }),
@@ -28,6 +28,7 @@ export function createLiveSource(userId: string, email: string | null): DataSour
         accounts: (bal.data ?? []).filter((b) => !meta.get(b.account_id as string)?.archived).map((b) => ({
           id: b.account_id as string, name: b.name as string, currency: (b.currency as string).trim(), balanceMinor: Number(b.balance_minor),
           type: (meta.get(b.account_id as string)?.account_type as string) ?? 'other', last4: ((meta.get(b.account_id as string)?.card_last4 as string | null) ?? null)?.trim() ?? null,
+          accountLast4: ((meta.get(b.account_id as string)?.account_last4 as string | null) ?? null)?.trim() ?? null,
         })),
         txs: (tx.data ?? []).map((t): Tx => ({
           id: t.id, accountId: t.account_id, type: t.type,
@@ -53,7 +54,10 @@ export function createLiveSource(userId: string, email: string | null): DataSour
     async deleteTx(id) { fail((await db.rpc('mizan_delete_transaction', { p_tx: id })).error); },
     async addCategory(name, icon, kind) { fail((await db.from('user_categories').insert({ user_id: userId, name: name.trim(), icon, kind })).error); },
     async deleteCategory(id) { fail((await db.from('user_categories').delete().eq('id', id)).error); },
-    async addAccount(a) { fail((await db.from('financial_accounts').insert({ user_id: userId, name: a.name, account_type: a.type, currency: a.currency, card_last4: a.last4 || null, opening_balance_minor: a.openingMinor })).error); },
+    async addAccount(a) { fail((await db.from('financial_accounts').insert({ user_id: userId, name: a.name, account_type: a.type, currency: a.currency, card_last4: a.last4 || null, account_last4: a.accountLast4 || null, opening_balance_minor: a.openingMinor })).error); },
+    async updateAccount(id, p) { fail((await db.rpc('mizan_update_account', { p_account: id, p: { ...(p.name !== undefined ? { name: p.name } : {}), ...(p.type !== undefined ? { type: p.type } : {}), ...(p.last4 !== undefined ? { card_last4: p.last4 } : {}), ...(p.accountLast4 !== undefined ? { account_last4: p.accountLast4 } : {}) } })).error); },
+    async setBalance(id, targetMinor, note, clientId) { fail((await db.rpc('mizan_set_account_balance', { p_account: id, p_target_minor: targetMinor, p_note: note || null, p_client_id: clientId })).error); },
+    async archiveAccount(id) { fail((await db.rpc('mizan_archive_account', { p_account: id })).error); },
     async addGoal(g) { fail((await db.from('savings_goals').insert({ user_id: userId, name: g.name, emoji: g.emoji || null, currency: g.currency, target_minor: g.targetMinor, target_date: g.targetDate || null })).error); },
     async contribute(id, amt) {
       const cur = await db.from('savings_goals').select('saved_minor').eq('id', id).single(); fail(cur.error);

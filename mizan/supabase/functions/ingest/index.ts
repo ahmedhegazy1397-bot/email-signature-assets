@@ -26,6 +26,11 @@ const store: IngestStore = {
     if (error) throw error;
     return data as string | null;
   },
+  async findAccountByDigits(userId, last4) {
+    const { data, error } = await db.rpc('mizan_find_account_by_digits', { p_user: userId, p_last4: last4 });
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  },
   async findMerchantRule(userId, merchant) {
     const { data, error } = await db.rpc('mizan_find_merchant_rule', { p_user: userId, p_merchant: merchant });
     if (error) throw error;
@@ -42,7 +47,7 @@ const store: IngestStore = {
       idempotency_key: rec.idempotencyKey, fuzzy_key: rec.fuzzyKey, status: rec.status,
       received_at: rec.receivedAt, possible_duplicate: rec.possibleDuplicate,
       type: rec.parsed.type, amount_minor: rec.parsed.amountMinor, currency: rec.parsed.currency,
-      merchant: rec.parsed.merchant, category: rec.parsed.category, card_last4: rec.parsed.cardLast4,
+      merchant: rec.parsed.merchant, category: rec.parsed.category, card_last4: rec.parsed.cardLast4, counter_account_id: rec.counterAccountId ?? null,
       occurred_on: rec.parsed.occurredOn, confidence: rec.parsed.confidence, review_reasons: rec.parsed.reviewReasons,
     } });
     if (error) throw error;

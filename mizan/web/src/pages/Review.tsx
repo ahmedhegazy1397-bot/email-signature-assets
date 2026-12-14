@@ -3,6 +3,7 @@ import { Check, X } from 'lucide-react';
 import { useData, usePrefs } from '../lib/store';
 import { categoryNames } from '../lib/categories';
 import type { Tx } from '../lib/types';
+import { INFLOW } from '../lib/analytics';
 import { Badge, CategoryIcon, Empty } from '../components/ui';
 import { PageTitle } from '../components/Shell';
 
@@ -18,7 +19,7 @@ function ReviewItem({ x }: { x: Tx }) {
     <li className="card rise p-4">
       <div className="flex items-center gap-3"><CategoryIcon category={category || x.category} />
         <div className="min-w-0 flex-1"><p className="truncate font-semibold">{x.merchant ?? t(x.type)}</p><p className="text-xs text-muted">{t(category || 'Uncategorized')} · {snap?.accounts.find((a) => a.id === x.accountId)?.name}</p></div>
-        <p className="num font-bold" dir="ltr">{money(['income', 'refund', 'transfer_in'].includes(x.type) ? x.amountMinor : -x.amountMinor, x.currency)}</p></div>
+        <p className="num font-bold" dir="ltr">{money(INFLOW.has(x.type) ? x.amountMinor : -x.amountMinor, x.currency)}</p></div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-muted">
         {x.confidence !== null && <Badge tone="brand">{t('confidence')} {num(Math.round(x.confidence * 100))}%</Badge>}
         {x.possibleDuplicate && <Badge tone="neg">{t('duplicate')}</Badge>}

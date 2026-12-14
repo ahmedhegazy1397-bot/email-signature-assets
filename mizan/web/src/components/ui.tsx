@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { ArrowLeftRight, Banknote, Baby, Bike, Bus, Car, Clapperboard, Code, Coffee, CreditCard, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, House, Laptop, Music, PawPrint, Phone, Plane, Scissors, Shirt, ShoppingBag, ShoppingBasket, ShieldCheck, Sparkles, Tag, Trophy, Undo2, Utensils, Wallet, Wrench, X, Zap, Gamepad2, BookOpen, Briefcase, Gem, Hammer, Pill, Wifi, Inbox, Trash2, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Banknote, Baby, Bike, Bus, Car, Clapperboard, Code, Coffee, CreditCard, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, House, Laptop, Music, PawPrint, Phone, Plane, Scissors, Shirt, ShoppingBag, ShoppingBasket, ShieldCheck, Sparkles, Tag, Trophy, Undo2, Utensils, Wallet, Wrench, X, Zap, Gamepad2, BookOpen, Briefcase, Gem, Hammer, Pill, Wifi, Inbox, Trash2, Scale, type LucideIcon } from 'lucide-react';
 import { usePrefs, useData } from '../lib/store';
+import { INFLOW, NEUTRAL } from '../lib/analytics';
 
 /** Icons the owner can pick for a custom category. */
 export const ICON_PRESETS: Record<string, [LucideIcon, string]> = {
@@ -16,7 +17,7 @@ const ICONS: Record<string, [LucideIcon, string]> = {
   Travel: [Plane, '#3B82F6'], 'Personal care': [Scissors, '#EC4899'], Gifts: [Gift, '#EC4899'], Education: [GraduationCap, '#6366F1'], Subscriptions: [Music, '#8B5CF6'],
   'Entertainment Subscriptions': [Clapperboard, '#F97316'], 'Software Subscriptions': [Code, '#6366F1'], Installments: [CreditCard, '#64748B'],
   Salary: [Wallet, '#1FA67A'], 'Other income': [Wallet, '#1FA67A'], 'Freelance income': [Briefcase, '#1FA67A'], Bonuses: [Trophy, '#EAB308'], Cash: [Banknote, '#16A34A'],
-  Transfer: [ArrowLeftRight, '#64748B'], Refund: [Undo2, '#1FA67A'], 'Credit card payment': [CreditCard, '#64748B'],
+  Transfer: [ArrowLeftRight, '#64748B'], 'Balance adjustment': [Scale, '#64748B'], Refund: [Undo2, '#1FA67A'], 'Credit card payment': [CreditCard, '#64748B'],
 };
 export const PALETTE = ['#1FA67A', '#D9B55E', '#3B82F6', '#8B5CF6', '#F97316', '#EC4899', '#64748B', '#0EA5A4'];
 
@@ -127,7 +128,7 @@ export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?
 
 export function TxRow({ tx, accountName, onClick }: { tx: import('../lib/types').Tx; accountName?: string; onClick?: () => void }) {
   const { t, money, locale } = usePrefs();
-  const inflow = ['income', 'refund', 'transfer_in'].includes(tx.type); const neutral = tx.type === 'transfer_in' || tx.type === 'transfer_out';
+  const inflow = INFLOW.has(tx.type); const neutral = NEUTRAL.has(tx.type);
   const cat = tx.category ?? (tx.type === 'expense' ? 'Uncategorized' : tx.type);
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date((tx.occurredOn ?? tx.receivedAt.slice(0, 10)) + 'T12:00:00Z'));
   const Wrapper = onClick ? 'button' : 'div';
