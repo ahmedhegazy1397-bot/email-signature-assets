@@ -1,6 +1,7 @@
 export type Lang = 'ar' | 'en';
 type Dict = Record<string, string>;
 const en: Dict = {
+ close: 'Close', back: 'Back', edit: 'Edit', deleteTxTitle: 'Delete transaction?', deleteTxConfirm: 'Delete transaction', txDeleted: 'Transaction deleted', deleting: 'Deleting…', saving: 'Saving…', txSaved: 'Changes saved', txAdded: 'Transaction added', swipeHint: 'Swipe a transaction left or right to edit or delete it.', gotIt: 'Got it', noResults: 'No transactions match your search.', clearSearch: 'Clear search', clearFilters: 'Show all', dayTotal: 'spent', goalDeleteTitle: 'Delete goal?', goalDeleteBody: 'The goal and its saved progress will be removed. No real money moves.', goalDeleted: 'Goal deleted', accountAdded: 'Account added', goalAdded: 'Goal created', contributed: 'Savings added', manage: 'Manage', hello: 'Welcome back', categoryDeleted: 'Category deleted', deviceCreated: 'Token created', approved: 'Approved and added to your balance', rejected: 'Rejected', 
   appName: 'MIZAN', tagline: 'Your personal financial system', demoBanner: 'DEMO DATA — not your real finances', exitDemo: 'Exit demo',
   signIn: 'Sign in', email: 'Email', password: 'Password', tryDemo: 'Explore with demo data', loginHint: 'Private app — invitation only. Public sign-up is disabled.',
   notConfigured: 'Backend is not configured for this build.', badLogin: 'Could not sign in. Check your email and password.',
@@ -8,7 +9,7 @@ const en: Dict = {
   totalBalance: 'Total balance', allAccounts: 'All accounts', incomeMonth: 'Income this month', spendingMonth: 'Spending this month', net: 'Net', addExpense: 'Expense', addIncome: 'Income', transfer: 'Transfer', quickAdd: 'Add',
   spendingByCategory: 'Spending by category', recent: 'Recent activity', viewAll: 'View all', noData: 'No data yet', noTx: 'No transactions yet. Add one with the + button, or connect the iPhone Shortcut in More.',
   thisMonth: 'This month', lastMonth: 'Last month', last3: 'Last 3 months', byCategory: 'By category', trends: 'Trends', expenses: 'Expenses', totalSpending: 'Total spending', incomeLabel: 'Income', spendingLabel: 'Spending',
-  all: 'All', income: 'Income', search: 'Search merchant or category', pending: 'Pending', duplicate: 'Possible duplicate', manual: 'Manual', auto: 'iPhone',
+  all: 'All', income: 'Income', search: 'Search merchant or category…', pending: 'Pending', duplicate: 'Possible duplicate', manual: 'Manual', auto: 'iPhone',
   reviewTitle: 'Review imported transactions', reviewEmpty: 'Nothing to review', approve: 'Approve', reject: 'Reject', confidence: 'Confidence', reasons: 'Why review',
   reviewNote: 'Approving adds it to your balance. Rejected items are kept but never counted.',
   addTx: 'Add transaction', amount: 'Amount', account: 'Account', category: 'Category', merchant: 'Merchant / note', date: 'Date', save: 'Save', cancel: 'Cancel', from: 'From', to: 'To',
@@ -29,6 +30,7 @@ const en: Dict = {
   editTx: 'Edit transaction', deleteTx: 'Delete', confirmDeleteTx: 'Delete this transaction? Your balance will be corrected.', deleted: 'Deleted', transferNoEdit: 'Transfers can only be deleted. Delete it and add it again.', newCategory: 'New category', categoryName: 'Category name', pickIcon: 'Pick an icon', myCategories: 'My categories', noCustomCats: 'No custom categories yet.', spendKind: 'Spending', incomeKind: 'Income', fxConverted: 'converted', fx_estimated: 'Converted at the day exchange rate', fx_rate_missing: 'No exchange rate for this day yet', fxNote: 'Exchange rates are updated every night and applied automatically. Rates: ExchangeRate-API.com (open.er-api.com).', add: 'Add',
 };
 const ar: Dict = {
+ close: 'إغلاق', back: 'رجوع', edit: 'تعديل', deleteTxTitle: 'حذف المعاملة؟', deleteTxConfirm: 'حذف المعاملة', txDeleted: 'تم حذف المعاملة', deleting: 'جارٍ الحذف…', saving: 'جارٍ الحفظ…', txSaved: 'تم حفظ التعديلات', txAdded: 'تمت إضافة المعاملة', swipeHint: 'اسحب أي معاملة يمينًا أو يسارًا لتعديلها أو حذفها.', gotIt: 'حسنًا', noResults: 'لا توجد معاملات مطابقة للبحث.', clearSearch: 'مسح البحث', clearFilters: 'عرض الكل', dayTotal: 'مصروف', goalDeleteTitle: 'حذف الهدف؟', goalDeleteBody: 'سيتم حذف الهدف وما تم ادخاره له. لا تُنقل أموال حقيقية.', goalDeleted: 'تم حذف الهدف', accountAdded: 'تمت إضافة الحساب', goalAdded: 'تم إنشاء الهدف', contributed: 'تمت إضافة الادخار', manage: 'إدارة', hello: 'أهلًا بك', categoryDeleted: 'تم حذف التصنيف', deviceCreated: 'تم إنشاء الرمز', approved: 'تم الاعتماد وإضافتها لرصيدك', rejected: 'تم الرفض', 
   appName: 'ميزان', tagline: 'نظامك المالي الشخصي', demoBanner: 'بيانات تجريبية — ليست أموالك الحقيقية', exitDemo: 'خروج من التجربة',
   signIn: 'تسجيل الدخول', email: 'البريد الإلكتروني', password: 'كلمة المرور', tryDemo: 'جرّب ببيانات تجريبية', loginHint: 'تطبيق خاص — بدعوة فقط. التسجيل العام متوقف.',
   notConfigured: 'الخادم غير مضبوط في هذه النسخة.', badLogin: 'تعذّر تسجيل الدخول. تأكد من البريد وكلمة المرور.',
@@ -36,7 +38,7 @@ const ar: Dict = {
   totalBalance: 'إجمالي الرصيد', allAccounts: 'كل الحسابات', incomeMonth: 'دخل هذا الشهر', spendingMonth: 'مصروفات هذا الشهر', net: 'الصافي', addExpense: 'مصروف', addIncome: 'دخل', transfer: 'تحويل', quickAdd: 'إضافة',
   spendingByCategory: 'المصروفات حسب التصنيف', recent: 'آخر النشاطات', viewAll: 'عرض الكل', noData: 'لا توجد بيانات', noTx: 'لا توجد معاملات بعد. أضف واحدة بزر +، أو اربط اختصار الآيفون من «المزيد».',
   thisMonth: 'هذا الشهر', lastMonth: 'الشهر الماضي', last3: 'آخر 3 أشهر', byCategory: 'حسب التصنيف', trends: 'الاتجاهات', expenses: 'المصروفات', totalSpending: 'إجمالي المصروفات', incomeLabel: 'الدخل', spendingLabel: 'المصروفات',
-  all: 'الكل', income: 'الدخل', search: 'ابحث بالتاجر أو التصنيف', pending: 'معلّق', duplicate: 'قد يكون مكررًا', manual: 'يدوي', auto: 'آيفون',
+  all: 'الكل', income: 'الدخل', search: 'ابحث بالتاجر أو التصنيف…', pending: 'معلّق', duplicate: 'قد يكون مكررًا', manual: 'يدوي', auto: 'آيفون',
   reviewTitle: 'مراجعة المعاملات المستوردة', reviewEmpty: 'لا شيء للمراجعة', approve: 'اعتماد', reject: 'رفض', confidence: 'الثقة', reasons: 'سبب المراجعة',
   reviewNote: 'الاعتماد يضيفها إلى رصيدك. المرفوضة تُحفظ ولا تُحسب.',
   addTx: 'إضافة معاملة', amount: 'المبلغ', account: 'الحساب', category: 'التصنيف', merchant: 'التاجر / ملاحظة', date: 'التاريخ', save: 'حفظ', cancel: 'إلغاء', from: 'من', to: 'إلى',

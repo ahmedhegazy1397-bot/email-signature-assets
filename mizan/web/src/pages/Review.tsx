@@ -8,7 +8,7 @@ import { PageTitle } from '../components/Shell';
 
 
 function ReviewItem({ x }: { x: Tx }) {
-  const { t, money, num } = usePrefs(); const { snap, source, run } = useData();
+  const { t, money, num } = usePrefs(); const { snap, source, run, flash } = useData();
   const canCategorise = x.type === 'expense' || x.type === 'refund';
   const [category, setCategory] = useState(x.category ?? '');
   const [remember, setRemember] = useState(true);
@@ -34,8 +34,8 @@ function ReviewItem({ x }: { x: Tx }) {
               <span className={category ? '' : 'text-muted'}>{category ? t('rememberMerchant') : t('needsCategory')}</span></label>)}
         </div>)}
       <div className="mt-4 flex gap-2">
-        <button className="btn btn-primary flex-1" onClick={() => void run(() => source.approve(x.id, category ? { category, remember: remember && !!x.merchant } : undefined))}><Check size={18} />{t('approve')}</button>
-        <button className="btn btn-danger flex-1" onClick={() => void run(() => source.reject(x.id))}><X size={18} />{t('reject')}</button></div>
+        <button className="btn btn-primary flex-1" onClick={async () => { const r = await run(() => source.approve(x.id, category ? { category, remember: remember && !!x.merchant } : undefined)); if (r.ok) flash(t('approved')); }}><Check size={18} />{t('approve')}</button>
+        <button className="btn btn-danger flex-1" onClick={async () => { const r = await run(() => source.reject(x.id)); if (r.ok) flash(t('rejected')); }}><X size={18} />{t('reject')}</button></div>
     </li>
   );
 }
@@ -46,7 +46,7 @@ export function Review() {
   const rows = snap.txs.filter((x) => x.status === 'pending_review');
   return (
     <div>
-      <PageTitle title={t('reviewTitle')} />
+      <PageTitle title={t('reviewTitle')} back="/more" />
       <p className="mb-4 text-sm text-muted">{t('reviewNote')}</p>
       {rows.length === 0 ? <Empty text={t('reviewEmpty')} /> : <ul className="grid gap-3 md:grid-cols-2">{rows.map((x) => <ReviewItem key={x.id} x={x} />)}</ul>}
     </div>

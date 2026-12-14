@@ -18,11 +18,11 @@ export function Login({ onDemo }: { onDemo: () => void }) {
         <p className="mt-1 text-white/80">{t('tagline')}</p>
       </div>
       <form onSubmit={submit} className="card rise grid gap-3 p-5" noValidate>
-        <label><span className="mb-1 block text-sm font-medium text-muted">{t('email')}</span><input className="field" type="email" autoComplete="username" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-        <label><span className="mb-1 block text-sm font-medium text-muted">{t('password')}</span><input className="field" type="password" autoComplete="current-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+        <label><span className="mb-1 block text-sm font-medium text-muted">{t('email')}</span><input className="field" name="email" type="email" autoComplete="username" spellCheck={false} autoCapitalize="none" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <label><span className="mb-1 block text-sm font-medium text-muted">{t('password')}</span><input className="field" name="password" type="password" autoComplete="current-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
         {err && <p role="alert" className="text-sm font-medium text-neg">{err}</p>}
         {!supabaseConfigured && <p className="text-sm text-warn">{t('notConfigured')}</p>}
-        <button className="btn btn-primary" disabled={busy || !email || !password}>{t('signIn')}</button>
+        <button className="btn btn-primary" disabled={busy || !email || !password}>{busy ? t('loading') : t('signIn')}</button>
         <button type="button" className="btn btn-ghost" onClick={onDemo}>{t('tryDemo')}</button>
         <p className="text-center text-xs text-muted">{t('loginHint')}</p>
       </form>

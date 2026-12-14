@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronDown, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronDown, TriangleAlert } from 'lucide-react';
 import { goalStatus, monthKey, monthTotals, percent, spendingByCategory } from '../lib/analytics';
 import { go, useData, usePrefs } from '../lib/store';
-import { Badge, Donut, Empty, PALETTE, Progress, TxRow } from '../components/ui';
+import { Badge, Donut, Empty, PALETTE, Progress } from '../components/ui';
+import { TxItems } from '../components/TxList';
 
 export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfer') => void }) {
   const { t, money, num } = usePrefs(); const { snap } = useData();
@@ -43,15 +44,15 @@ export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfe
 
       <div className="flex gap-2 md:col-span-2">
         {([['expense', t('addExpense'), ArrowUpRight, true], ['income', t('addIncome'), ArrowDownLeft, false], ['transfer', t('transfer'), ArrowLeftRight, false]] as const).map(([k, label, Icon, primary]) => (
-          <button key={k} className={`btn flex-1 ${primary ? 'btn-primary' : 'btn-ghost'}`} onClick={() => onAdd(k)}><Icon size={18} />{label}</button>))}
+          <button key={k} className={`btn flex-1 ${primary ? 'btn-primary' : 'btn-ghost'}`} onClick={() => onAdd(k)}><Icon size={18} aria-hidden />{label}</button>))}
       </div>
 
       {d.pending > 0 && (
-        <button onClick={() => go('/review')} className="card flex items-center gap-3 p-4 text-start md:col-span-2" style={{ outline: '1px solid color-mix(in srgb, var(--warn) 45%, transparent)' }}>
-          <TriangleAlert className="text-warn" /><span className="flex-1 font-semibold">{t('review')}</span><Badge tone="warn">{num(d.pending)}</Badge></button>)}
+        <a href="#/review" className="card flex items-center gap-3 p-4 text-start md:col-span-2" style={{ outline: '1px solid color-mix(in srgb, var(--warn) 45%, transparent)' }}>
+          <TriangleAlert className="text-warn" aria-hidden /><span className="flex-1 font-semibold">{t('review')}</span><Badge tone="warn">{num(d.pending)}</Badge><ChevronLeft size={18} aria-hidden className="text-muted ltr:rotate-180" /></a>)}
 
       <section className="card rise p-5" aria-label={t('spendingByCategory')}>
-        <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">{t('spendingByCategory')}</h2><button className="text-sm font-semibold text-brand" onClick={() => go('/insights')}>{t('viewAll')}</button></div>
+        <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">{t('spendingByCategory')}</h2><a className="inline-flex min-h-9 items-center text-sm font-semibold text-brand" href="#/insights">{t('viewAll')}</a></div>
         {d.cat.total === 0 ? <p className="py-8 text-center text-muted">{t('noData')}</p> : (<>
           <Donut rows={d.cat.rows} total={d.cat.total} active={active} onSelect={setActive}
             center={<div><p className="text-xs text-muted">{top ? t(top.category) : ''}</p><p className="num text-2xl font-bold">{top ? num(percent(top.minor, d.cat.total)) : 0}%</p></div>} />
@@ -66,13 +67,13 @@ export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfe
       <div className="grid content-start gap-4">
         {snap.goals.length > 0 && (
           <section className="card rise p-5" aria-label={t('goals')}>
-            <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">{t('goals')}</h2><button className="text-sm font-semibold text-brand" onClick={() => go('/goals')}>{t('viewAll')}</button></div>
+            <div className="mb-3 flex items-center justify-between"><h2 className="font-bold">{t('goals')}</h2><a className="inline-flex min-h-9 items-center text-sm font-semibold text-brand" href="#/goals">{t('viewAll')}</a></div>
             <ul className="grid gap-4">{snap.goals.filter((g) => !goalStatus(g, today).achieved).slice(0, 2).map((g) => { const s = goalStatus(g, today); return (
               <li key={g.id}><div className="mb-1.5 flex items-center justify-between"><span className="font-semibold">{g.emoji} {g.name}</span><span className="text-xs text-muted">{num(s.pct)}%</span></div><Progress pct={s.pct} tone={s.overdueMonths ? 'neg' : 'brand'} /></li>); })}</ul>
           </section>)}
         <section className="card rise p-5" aria-label={t('recent')}>
-          <div className="flex items-center justify-between"><h2 className="font-bold">{t('recent')}</h2><button className="text-sm font-semibold text-brand" onClick={() => go('/transactions')}>{t('viewAll')}</button></div>
-          {snap.txs.length === 0 ? <p className="py-8 text-center text-muted">{t('noTx')}</p> : <ul className="divide-y divide-line">{snap.txs.filter((x) => x.status !== 'rejected').slice(0, 6).map((x) => <li key={x.id}><TxRow tx={x} accountName={nameOf(x.accountId)} /></li>)}</ul>}
+          <div className="flex items-center justify-between"><h2 className="font-bold">{t('recent')}</h2><a className="inline-flex min-h-9 items-center text-sm font-semibold text-brand" href="#/transactions">{t('viewAll')}</a></div>
+          {snap.txs.length === 0 ? <p className="py-8 text-center text-muted">{t('noTx')}</p> : <ul className="-mx-2 divide-y divide-line">{<TxItems items={snap.txs.filter((x) => x.status !== 'rejected').slice(0, 6)} accountName={nameOf} />}</ul>}
         </section>
       </div>
       {snap.accounts.length === 0 && <div className="md:col-span-2"><Empty text={t('noAccounts')} action={<button className="btn btn-primary" onClick={() => go('/accounts')}>{t('addAccount')}</button>} /></div>}

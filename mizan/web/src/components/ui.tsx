@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import { ArrowLeftRight, Banknote, Baby, Bike, Bus, Car, Clapperboard, Code, Coffee, CreditCard, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, House, Laptop, Music, PawPrint, Phone, Plane, Scissors, Shirt, ShoppingBag, ShoppingBasket, ShieldCheck, Sparkles, Tag, Trophy, Undo2, Utensils, Wallet, Wrench, X, Zap, Gamepad2, BookOpen, Briefcase, Gem, Hammer, Pill, Wifi, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Banknote, Baby, Bike, Bus, Car, Clapperboard, Code, Coffee, CreditCard, Dumbbell, Fuel, Gift, GraduationCap, HeartPulse, House, Laptop, Music, PawPrint, Phone, Plane, Scissors, Shirt, ShoppingBag, ShoppingBasket, ShieldCheck, Sparkles, Tag, Trophy, Undo2, Utensils, Wallet, Wrench, X, Zap, Gamepad2, BookOpen, Briefcase, Gem, Hammer, Pill, Wifi, Inbox, Trash2, type LucideIcon } from 'lucide-react';
 import { usePrefs, useData } from '../lib/store';
 
 /** Icons the owner can pick for a custom category. */
@@ -57,19 +57,21 @@ export function Progress({ pct, tone = 'brand' }: { pct: number; tone?: 'brand' 
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const id = useId(); const ref = useRef<HTMLDivElement>(null);
+  const { t } = usePrefs(); const id = useId(); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>('input,select,button')?.focus();
+    // Focus the dialog itself: auto-focusing an input would pop the keyboard on phones.
+    ref.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey); document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus(); };
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 md:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} className="rise safe-b max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-surface p-5 shadow-2xl md:max-w-md md:rounded-[28px]">
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} className="sheet outline-none rise safe-b max-h-[92dvh] w-full overflow-y-auto rounded-t-[28px] bg-surface px-5 pb-5 pt-2 shadow-2xl md:max-w-md md:rounded-[28px] md:pt-5">
+        <div aria-hidden className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line md:hidden" />
         <div className="mb-4 flex items-center justify-between"><h2 id={id} className="text-lg font-bold">{title}</h2>
-          <button className="btn btn-ghost !min-h-10 !px-2.5" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+          <button className="btn btn-ghost !min-h-10 !px-2.5" onClick={onClose} aria-label={t('close')}><X size={18} aria-hidden /></button></div>
         {children}
       </div>
     </div>
@@ -92,8 +94,30 @@ export function PageSkeleton() {
   );
 }
 
-export function Empty({ text, action }: { text: string; action?: ReactNode }) {
-  return <div className="card grid place-items-center gap-3 p-8 text-center text-muted"><p>{text}</p>{action}</div>;
+export function Empty({ text, action, icon: Icon = Inbox }: { text: string; action?: ReactNode; icon?: LucideIcon }) {
+  return <div className="card grid place-items-center gap-3 p-8 text-center text-muted"><span className="grid size-14 place-items-center rounded-full bg-surface2 text-muted"><Icon size={26} aria-hidden /></span><p className="max-w-xs text-pretty">{text}</p>{action}</div>;
+}
+
+/** Confirmation for destructive actions: names the object and the consequence, safe option is easy to reach. */
+export function ConfirmSheet({ title, confirmLabel, busy, onConfirm, onClose, children }: { title: string; confirmLabel: string; busy?: boolean; onConfirm: () => void; onClose: () => void; children: ReactNode }) {
+  const { t } = usePrefs();
+  return (
+    <Sheet title={title} onClose={onClose}>
+      <div className="mb-5">{children}</div>
+      <div className="grid gap-2">
+        <button className="btn btn-danger-solid" disabled={busy} onClick={onConfirm}><Trash2 size={18} aria-hidden />{busy ? t('deleting') : confirmLabel}</button>
+        <button className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex min-h-11 w-full items-center justify-between gap-3 text-start">
+      <span className="font-medium">{label}</span><span aria-hidden className="switch" aria-checked={checked} />
+    </button>
+  );
 }
 
 export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warn' | 'neg' | 'brand' }) {
@@ -108,12 +132,12 @@ export function TxRow({ tx, accountName, onClick }: { tx: import('../lib/types')
   const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(new Date((tx.occurredOn ?? tx.receivedAt.slice(0, 10)) + 'T12:00:00Z'));
   const Wrapper = onClick ? 'button' : 'div';
   return (
-    <Wrapper onClick={onClick} className="flex w-full items-center gap-3 py-3 text-start">
+    <Wrapper onClick={onClick} className={`flex w-full items-center gap-3 py-3 text-start ${onClick ? 'cursor-pointer' : ''}`}>
       <CategoryIcon category={tx.category ?? (tx.type === 'cash_withdrawal' ? 'Cash' : null)} />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold">{tx.merchant ?? t(tx.type === 'expense' ? 'expense' : tx.type)}</p>
+        <p className="truncate font-semibold"><bdi>{tx.merchant ?? t(tx.type === 'expense' ? 'expense' : tx.type)}</bdi></p>
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-          <span>{t(cat)}</span><span aria-hidden>·</span><span>{date}</span>{accountName && <><span aria-hidden>·</span><span className="truncate">{accountName}</span></>}
+          <span>{t(cat)}</span><span aria-hidden>·</span><span>{date}</span>{accountName && <><span aria-hidden>·</span><bdi className="truncate">{accountName}</bdi></>}
           {tx.status === 'pending_review' && <Badge tone="warn">{t('pending')}</Badge>}
           {tx.possibleDuplicate && <Badge tone="neg">{t('duplicate')}</Badge>}
           {tx.originalMinor !== undefined && <Badge tone="brand">{money(tx.originalMinor, tx.originalCurrency!, { bare: false })} → {t('fxConverted')}</Badge>}
@@ -121,5 +145,22 @@ export function TxRow({ tx, accountName, onClick }: { tx: import('../lib/types')
       </div>
       <p className={`num shrink-0 font-bold ${neutral ? 'text-muted' : inflow ? 'text-pos' : 'text-ink'}`} dir="ltr">{money(inflow ? tx.amountMinor : -tx.amountMinor, tx.currency, { sign: inflow })}</p>
     </Wrapper>
+  );
+}
+
+/** Visual category choice: icon tiles in a radio group instead of a long native list. */
+export function CategoryPicker({ value, options, onChange, label, extra }: { value: string; options: string[]; onChange: (v: string) => void; label: string; extra?: ReactNode }) {
+  const { t } = usePrefs(); const id = useId();
+  return (
+    <fieldset className="mb-3">
+      <legend id={id} className="mb-1.5 block text-sm font-medium text-muted">{label}</legend>
+      <div role="radiogroup" aria-labelledby={id} className="grid max-h-[212px] grid-cols-4 gap-1.5 overflow-y-auto rounded-2xl bg-surface2 p-1.5 sm:grid-cols-5">
+        {options.map((c) => { const on = value === c; return (
+          <button key={c} type="button" role="radio" aria-checked={on} onClick={() => onChange(on ? '' : c)}
+            className={`flex min-h-[78px] flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-[11px] font-medium leading-tight transition-[background-color,box-shadow] ${on ? 'bg-surface text-ink shadow ring-2 ring-brand' : 'text-muted hover:bg-surface/60'}`}>
+            <CategoryIcon category={c} size={34} /><span className="line-clamp-2">{t(c)}</span></button>); })}
+      </div>
+      {extra}
+    </fieldset>
   );
 }

@@ -35,8 +35,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 /* ---------------- data ---------------- */
 interface DataCtx {
   source: DataSource; snap: Snapshot | null; loading: boolean; error: string | null; refresh: () => Promise<void>;
-  run: <T>(fn: () => Promise<T>) => Promise<{ ok: true; value: T } | { ok: false }>; toast: string | null; flash: (m: string) => void;
+  run: <T>(fn: () => Promise<T>) => Promise<{ ok: true; value: T } | { ok: false }>; toast: Toast | null; flash: (m: string, tone?: Toast['tone']) => void;
 }
+export interface Toast { text: string; tone: 'ok' | 'error' }
 const DataContext = createContext<DataCtx>(null!);
 export const useData = () => useContext(DataContext);
 
@@ -44,16 +45,16 @@ export function DataProvider({ source, children }: { source: DataSource; childre
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const flash = useCallback((m: string) => { setToast(m); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(null), 3500); }, []);
+  const flash = useCallback((m: string, tone: Toast['tone'] = 'ok') => { setToast({ text: m, tone }); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setToast(null), tone === 'error' ? 6000 : 3500); }, []);
   const refresh = useCallback(async () => {
     setLoading(true);
     try { setSnap(await source.load()); setError(null); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }, [source]);
   useEffect(() => { void refresh(); }, [refresh]);
   const run = useCallback(async <T,>(fn: () => Promise<T>) => {
-    try { const value = await fn(); await refresh(); return { ok: true as const, value }; } catch (e) { flash(e instanceof Error ? e.message : String(e)); return { ok: false as const }; }
+    try { const value = await fn(); await refresh(); return { ok: true as const, value }; } catch (e) { flash(e instanceof Error ? e.message : String(e), 'error'); return { ok: false as const }; }
   }, [refresh, flash]);
   const value = useMemo(() => ({ source, snap, loading, error, refresh, run, toast, flash }), [source, snap, loading, error, refresh, run, toast, flash]);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

@@ -20,3 +20,8 @@ Estimated additional operating cost: **0** (org is on the Free plan; project `mi
 - Deployed to Cloudflare Pages project `mizan-app` (free): https://mizan-app-r4g.pages.dev. Checked from a headless browser: pages, manifest, security headers, login screen, no console errors. Real-iPhone install: unverified.
 - Method: direct upload of a single `_worker.js` embedding the built assets (the sandbox proxy breaks wrangler's asset upload). Redeploy = rebuild + regenerate + re-upload. Not Git-connected.
 - Supabase public signup is disabled and a DB trigger enforces a single owner.
+
+## UI/UX pass (2026-12-14)
+- Implemented, tested in demo mode only (headless Chrome, 390px, light + dark): swipe a transaction left or right to reveal Edit / Delete (delete keeps a confirmation sheet; tap still opens the edit screen), visual category picker, centre + button in the tab bar (no longer covers amounts), More hub linking Accounts / Goals / Review, privacy switch, named success/error toasts, goal delete confirmation sheet (no native `confirm()`), per-day spending totals, search clear + distinct no-results state.
+- Fixed: custom component CSS moved into `@layer components` so Tailwind utilities can override it (search icon overlapped placeholder).
+- Not tried on real data. Real-iPhone swipe feel: unverified. Not deployed (Cloudflare Pages upload needs a token).

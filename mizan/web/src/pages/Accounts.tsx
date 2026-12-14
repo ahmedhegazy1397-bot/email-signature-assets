@@ -13,7 +13,7 @@ export function Accounts() {
   if (!snap) return null;
   return (
     <div>
-      <PageTitle title={t('accounts')} action={<button className="btn btn-primary !min-h-10" onClick={() => setOpen(true)}><Plus size={18} />{t('addAccount')}</button>} />
+      <PageTitle title={t('accounts')} back="/more" action={<button className="btn btn-primary !min-h-10" onClick={() => setOpen(true)}><Plus size={18} aria-hidden />{t('addAccount')}</button>} />
       {snap.accounts.length === 0 ? <Empty text={t('noAccounts')} /> : (
         <ul className="grid gap-3 md:grid-cols-2">{snap.accounts.map((a) => (
           <li key={a.id} className="card rise flex items-center gap-4 p-5">
@@ -26,7 +26,7 @@ export function Accounts() {
 }
 
 function AddAccount({ onClose }: { onClose: () => void }) {
-  const { t } = usePrefs(); const { source, run, snap } = useData();
+  const { t } = usePrefs(); const { source, run, snap, flash } = useData();
   const [name, setName] = useState(''); const [type, setType] = useState('bank'); const [currency, setCurrency] = useState(snap?.accounts[0]?.currency ?? 'SAR');
   const [last4, setLast4] = useState(''); const [opening, setOpening] = useState('0'); const [err, setErr] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
@@ -34,7 +34,7 @@ function AddAccount({ onClose }: { onClose: () => void }) {
     const openingMinor = opening.trim() === '' || /^0([.,]0+)?$/.test(opening.trim()) ? 0 : parseAmountToMinor(opening);
     if (!trimmed || openingMinor === null) return setErr(t('invalidAmount'));
     if (last4 && !/^\d{4}$/.test(last4)) return setErr(t('last4'));
-    const ok = await run(() => source.addAccount({ name: trimmed, type, currency, last4, openingMinor })); if (ok.ok) onClose();
+    const ok = await run(() => source.addAccount({ name: trimmed, type, currency, last4, openingMinor })); if (ok.ok) { flash(t('accountAdded')); onClose(); }
   }
   return (
     <Sheet title={t('addAccount')} onClose={onClose}>

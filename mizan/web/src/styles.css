@@ -24,8 +24,11 @@
   color-scheme: dark;
 }
 html { background: var(--bg); }
+h1, h2 { text-wrap: balance; }
+select.field { background-color: var(--surface); color: var(--ink); }
 html[lang="ar"] body { font-family: "IBM Plex Sans Arabic", "Inter Variable", system-ui, sans-serif; }
-body { margin: 0; color: var(--ink); background: var(--bg); -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+body { margin: 0; touch-action: manipulation; color: var(--ink); background: var(--bg); -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+@layer components {
 .card { background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow); }
 .hero { background: radial-gradient(120% 140% at 85% -20%, color-mix(in srgb, var(--brand-2) 55%, transparent) 0%, transparent 55%), linear-gradient(160deg, var(--hero-a), var(--hero-b)); color: #fff; border-radius: 28px; box-shadow: var(--shadow); }
 .hatch { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 35%, transparent) 0 2px, transparent 2px 6px); }
@@ -36,11 +39,13 @@ body { margin: 0; color: var(--ink); background: var(--bg); -webkit-tap-highligh
 .btn:active { transform: scale(.97); } .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn-primary { background: var(--brand); color: var(--bg); } [data-theme="light"] .btn-primary, :root:not([data-theme]) .btn-primary { color: #fff; }
 .btn-ghost { background: var(--surface-2); color: var(--ink); }
+.btn-danger-solid { background: var(--neg); color: #fff; }
 .btn-danger { background: color-mix(in srgb, var(--neg) 14%, transparent); color: var(--neg); }
 .field { width: 100%; min-height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 0 .9rem; font: inherit; }
 .field:focus-visible, .btn:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .chip { display: inline-flex; align-items: center; gap: .35rem; min-height: 38px; padding: 0 .95rem; border-radius: 9999px; background: var(--surface-2); color: var(--muted); font-weight: 500; white-space: nowrap; cursor: pointer; }
 .chip[aria-pressed="true"], .chip[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-weight: 600; }
+}
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 .rise { animation: rise .28s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } .btn { transition: none; } }
@@ -51,3 +56,24 @@ body { margin: 0; color: var(--ink); background: var(--bg); -webkit-tap-highligh
 .pop { animation: pop .22s ease-out both; }
 .lift { transition: transform .15s ease, box-shadow .15s ease; } .lift:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) { .skeleton, .pop { animation: none; } }
+
+/* Swipeable transaction rows */
+.swipe-row { position: relative; overflow: hidden; touch-action: pan-y; }
+.swipe-actions { position: absolute; inset-block: 0; display: flex; align-items: stretch; gap: 6px; padding-block: 6px; }
+.swipe-content { position: relative; background: var(--surface); will-change: transform; }
+.swipe-content.animating { transition: transform .22s cubic-bezier(.2,.8,.2,1); }
+.swipe-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 68px; border-radius: 16px; font-size: 12px; font-weight: 600; color: #fff; cursor: pointer; }
+.swipe-btn:active { transform: scale(.96); }
+.switch { position: relative; width: 52px; height: 32px; border-radius: 9999px; background: var(--line); transition: background-color .18s; flex-shrink: 0; cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 26px; height: 26px; border-radius: 9999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .25); transition: transform .18s; }
+.switch[aria-checked="true"] { background: var(--brand); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+[dir="rtl"] .switch[aria-checked="true"]::after { transform: translateX(-20px); }
+.sheet { overscroll-behavior: contain; }
+@keyframes hint-nudge { 0%, 100% { transform: none; } 40% { transform: translateX(-28px); } 70% { transform: translateX(-28px); } }
+[dir="rtl"] .nudge-first > li:first-child .swipe-content { animation-name: hint-nudge-rtl; }
+@keyframes hint-nudge-rtl { 0%, 100% { transform: none; } 40% { transform: translateX(28px); } 70% { transform: translateX(28px); } }
+.nudge-first > li:first-child .swipe-content { animation: hint-nudge 1.6s ease-in-out .6s 1 backwards; }
+@media (prefers-reduced-motion: reduce) { .swipe-content.animating, .switch, .switch::after { transition: none; } .nudge-first > li:first-child .swipe-content { animation: none !important; } }
+/* Dark theme: brand/danger fills are light, so text on them must be dark for contrast. */
+[data-theme="dark"] .swipe-btn, [data-theme="dark"] .btn-danger-solid, [data-theme="dark"] .fab { color: var(--bg); }
