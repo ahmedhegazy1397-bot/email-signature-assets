@@ -28,15 +28,15 @@ export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfe
       <section className="hero rise p-5 md:col-span-2" aria-label={t('totalBalance')}>
         <div className="flex items-start justify-between gap-3">
           <p className="text-sm text-white/75">{t('totalBalance')}</p>
+          <div className="flex items-center gap-2">
           <label className="relative"><span className="sr-only">{t('account')}</span>
             <select className="appearance-none rounded-full bg-white/12 py-1.5 pe-8 ps-3 text-sm text-white outline-none" value={acc} onChange={(e) => setAcc(e.target.value)}>
               <option value="all" className="text-black">{t('allAccounts')}</option>{snap.accounts.map((a) => <option key={a.id} value={a.id} className="text-black">{a.name}</option>)}</select>
             <ChevronDown size={14} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" /></label>
+          {snap.accounts.length > 0 && <button className="grid size-9 shrink-0 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white" onClick={() => setEditing(true)} aria-label={t('editBalance')} title={t('editBalance')}><Pencil size={16} aria-hidden /></button>}
+          </div>
         </div>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-          <p className="num text-4xl font-bold tracking-tight" dir="ltr">{snap.accounts.length ? money(d.balance, d.currency) : '—'}</p>
-          {snap.accounts.length > 0 && <button className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/15 px-3 text-sm font-semibold text-white" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden />{t('editBalance')}</button>}
-        </div>
+        <p className="num mt-1 text-4xl font-bold tracking-tight" dir="ltr">{snap.accounts.length ? money(d.balance, d.currency) : '—'}</p>
         {d.others.map((o) => <p key={o.c} className="num text-sm text-white/70" dir="ltr">+ {money(o.v, o.c)}</p>)}
         <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-black/20 p-3 text-[13px] sm:text-sm">
           <div><p className="text-white/65">{t('incomeLabel')}</p><p className="num font-semibold text-[#7CF0C4]" dir="ltr">{money(d.totals.income, d.currency, { bare: true })}</p></div>

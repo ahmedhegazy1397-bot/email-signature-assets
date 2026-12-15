@@ -53,7 +53,7 @@ function PrefsSheet({ onClose }: { onClose: () => void }) {
   const { t, prefs, set, locale } = usePrefs(); const { snap, source, refresh, loading } = useData();
   const fmt = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   const seg = <T extends string>(label: string, cur: T, opts: Array<[T, string]>, on: (v: T) => void) => (
-    <div><p className="mb-2 text-sm font-medium text-muted">{label}</p><div className="flex flex-wrap gap-2" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} className="chip" aria-pressed={cur === v} onClick={() => on(v)}>{l}</button>)}</div></div>);
+    <div className="flex min-h-11 items-center justify-between gap-3"><p className="shrink-0 font-medium">{label}</p><div className="flex flex-wrap justify-end gap-1.5" role="group" aria-label={label}>{opts.map(([v, l]) => <button key={v} className="chip !px-3" aria-pressed={cur === v} onClick={() => on(v)}>{l}</button>)}</div></div>);
   return (
     <Sheet title={t('prefs')} onClose={onClose}>
       <div className="grid gap-4">
