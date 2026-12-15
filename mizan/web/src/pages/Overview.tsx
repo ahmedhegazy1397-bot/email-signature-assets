@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronDown, TriangleAlert } from 'lucide-react';
+import { ChevronLeft, Pencil, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, ChevronDown, TriangleAlert } from 'lucide-react';
 import { goalStatus, monthKey, monthTotals, percent, spendingByCategory } from '../lib/analytics';
 import { go, useData, usePrefs } from '../lib/store';
 import { Badge, Donut, Empty, PALETTE, Progress } from '../components/ui';
 import { TxItems } from '../components/TxList';
+import { BalanceSheet } from './Accounts';
 
 export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfer') => void }) {
   const { t, money, num } = usePrefs(); const { snap } = useData();
-  const [acc, setAcc] = useState('all'); const [active, setActive] = useState(0);
+  const [acc, setAcc] = useState('all'); const [active, setActive] = useState(0); const [editing, setEditing] = useState(false);
   const d = useMemo(() => {
     if (!snap) return null;
     const accounts = snap.accounts;
@@ -32,7 +33,10 @@ export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfe
               <option value="all" className="text-black">{t('allAccounts')}</option>{snap.accounts.map((a) => <option key={a.id} value={a.id} className="text-black">{a.name}</option>)}</select>
             <ChevronDown size={14} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2" /></label>
         </div>
-        <p className="num mt-1 text-4xl font-bold tracking-tight" dir="ltr">{snap.accounts.length ? money(d.balance, d.currency) : '—'}</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <p className="num text-4xl font-bold tracking-tight" dir="ltr">{snap.accounts.length ? money(d.balance, d.currency) : '—'}</p>
+          {snap.accounts.length > 0 && <button className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-white/15 px-3 text-sm font-semibold text-white" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden />{t('editBalance')}</button>}
+        </div>
         {d.others.map((o) => <p key={o.c} className="num text-sm text-white/70" dir="ltr">+ {money(o.v, o.c)}</p>)}
         <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-black/20 p-3 text-[13px] sm:text-sm">
           <div><p className="text-white/65">{t('incomeLabel')}</p><p className="num font-semibold text-[#7CF0C4]" dir="ltr">{money(d.totals.income, d.currency, { bare: true })}</p></div>
@@ -76,6 +80,7 @@ export function Overview({ onAdd }: { onAdd: (k: 'expense' | 'income' | 'transfe
           {snap.txs.length === 0 ? <p className="py-8 text-center text-muted">{t('noTx')}</p> : <ul className="-mx-2 divide-y divide-line">{<TxItems items={snap.txs.filter((x) => x.status !== 'rejected').slice(0, 6)} accountName={nameOf} />}</ul>}
         </section>
       </div>
+      {editing && <BalanceSheet accountId={acc === 'all' ? undefined : acc} onClose={() => setEditing(false)} />}
       {snap.accounts.length === 0 && <div className="md:col-span-2"><Empty text={t('noAccounts')} action={<button className="btn btn-primary" onClick={() => go('/accounts')}>{t('addAccount')}</button>} /></div>}
       
     </div>

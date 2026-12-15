@@ -41,7 +41,12 @@ function Root() {
 function Authed({ onExit }: { onExit: () => void }) {
   const { path } = useRoute(); const { t } = usePrefs(); const { error, loading, snap, refresh } = useData();
   const [add, setAdd] = useState<null | 'expense' | 'income' | 'transfer'>(null);
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    // iPhone home-screen apps rarely fully close, so look for a new version whenever the app comes back to the foreground.
+    onRegisteredSW(_url, r) { if (r) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void r.update(); }); },
+  });
+  // A new version found while nothing is being edited is applied at once (no sheet open = no unsaved input to lose).
+  useEffect(() => { if (needRefresh && !document.querySelector('[role="dialog"]')) void updateServiceWorker(true); }, [needRefresh, path, updateServiceWorker]);
   return (
     <Shell path={path} onAdd={() => setAdd('expense')}>
       {needRefresh && <div role="status" className="card mb-3 flex items-center gap-3 p-3 text-sm"><span className="flex-1">{t('updateReady')}</span><button className="btn btn-primary !min-h-9" onClick={() => void updateServiceWorker(true)}>{t('reload')}</button></div>}

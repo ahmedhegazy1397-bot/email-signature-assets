@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, CreditCard, Landmark, Plus, Scale, Wallet } from 'lucide-react';
+import { CreditCard, Landmark, Pencil, Plus, Scale, Wallet } from 'lucide-react';
 import { minorToInput, parseBalanceToMinor } from '../lib/money';
 import { useData, usePrefs } from '../lib/store';
 import type { Account } from '../lib/types';
@@ -35,8 +35,8 @@ export function Accounts() {
                   {(a.last4 || a.accountLast4) && <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted">
                     {a.last4 && <span className="whitespace-nowrap">{t('cardShort')} <bdi dir="ltr" className="num">•{a.last4}</bdi></span>}
                     {a.accountLast4 && <span className="whitespace-nowrap">{t('acctShort')} <bdi dir="ltr" className="num">•{a.accountLast4}</bdi></span>}</p>}</div>
-                <p className={`num text-lg font-bold ${a.balanceMinor < 0 ? 'text-neg' : ''}`} dir="ltr">{money(a.balanceMinor, a.currency)}</p>
-                <ChevronLeft size={18} aria-hidden className="shrink-0 text-muted ltr:rotate-180" />
+                <div className="shrink-0 text-end"><p className={`num text-lg font-bold ${a.balanceMinor < 0 ? 'text-neg' : ''}`} dir="ltr">{money(a.balanceMinor, a.currency)}</p>
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-mint px-2.5 py-1 text-xs font-semibold text-brand"><Pencil size={12} aria-hidden />{t('editBalance')}</span></div>
               </button></li>))}</ul>
         </>)}
       {adding && <AddAccount onClose={() => setAdding(false)} />}
@@ -88,23 +88,53 @@ function AddAccount({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** Balance correction form: the owner types what the bank shows; the difference is recorded as an adjustment. */
+function BalanceForm({ account: a, onDone, onCancel }: { account: Account; onDone: () => void; onCancel: () => void }) {
+  const { t, money } = usePrefs(); const { source, run, flash } = useData();
+  const [target, setTarget] = useState(a.balanceMinor < 0 ? '-' + minorToInput(a.balanceMinor) : minorToInput(a.balanceMinor));
+  const [note, setNote] = useState(''); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const clientId = useMemo(() => crypto.randomUUID(), [a.id]);
+  const targetMinor = parseBalanceToMinor(target);
+  const diff = targetMinor === null ? null : targetMinor - a.balanceMinor;
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); if (targetMinor === null) return setErr(t('invalidAmount')); if (diff === 0) return onDone();
+    setBusy(true); const r = await run(() => source.setBalance(a.id, targetMinor, note.trim(), clientId)); setBusy(false);
+    if (r.ok) { flash(t('balanceUpdated')); onDone(); }
+  }
+  return (
+    <form onSubmit={save} noValidate>
+      <div className="mb-4 flex items-center justify-between rounded-2xl bg-mint p-4">
+        <span className="text-sm text-muted">{t('currentBalance')}</span>
+        <span className={`num text-lg font-bold ${a.balanceMinor < 0 ? 'text-neg' : ''}`} dir="ltr">{money(a.balanceMinor, a.currency)}</span></div>
+      <Field label={`${t('newBalance')} (${a.currency})`}><input className="field num text-xl font-bold" name="new-balance" autoComplete="off" inputMode="decimal" dir="ltr" value={target} onFocus={(e) => e.target.select()} onChange={(e) => { setTarget(e.target.value); setErr(null); }} /></Field>
+      <p aria-live="polite" className="-mt-1 mb-3 flex items-start gap-2 text-sm text-muted"><Scale size={16} aria-hidden className="mt-0.5 shrink-0" />
+        <span>{diff === null ? '' : diff === 0 ? t('diffNone') : t(diff > 0 ? 'diffUp' : 'diffDown').replace('{x}', money(Math.abs(diff), a.currency))}</span></p>
+      <Field label={t('adjustNote')}><input className="field" name="note" autoComplete="off" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      {err && <p role="alert" className="mb-3 text-sm font-medium text-neg">{err}</p>}
+      <div className="flex gap-2"><button className="btn btn-primary flex-1" disabled={busy || diff === null || diff === 0}>{busy ? t('saving') : t('setBalance')}</button><button type="button" className="btn btn-ghost" onClick={onCancel}>{t('cancel')}</button></div>
+    </form>
+  );
+}
+
+/** Stand-alone "edit balance" sheet (from the home screen): pick the account, then correct it. */
+export function BalanceSheet({ accountId, onClose }: { accountId?: string; onClose: () => void }) {
+  const { t } = usePrefs(); const { snap } = useData();
+  const [id, setId] = useState(accountId ?? snap?.accounts[0]?.id ?? '');
+  const a = snap?.accounts.find((x) => x.id === id);
+  return (
+    <Sheet title={t('editBalance')} onClose={onClose}>
+      {(snap?.accounts.length ?? 0) > 1 && <Field label={t('account')}><select className="field" value={id} onChange={(e) => setId(e.target.value)}>{snap?.accounts.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.currency})</option>)}</select></Field>}
+      {a ? <BalanceForm key={a.id} account={a} onDone={onClose} onCancel={onClose} /> : <p className="text-muted">{t('noAccounts')}</p>}
+    </Sheet>
+  );
+}
+
 function ManageAccount({ account: a, onClose }: { account: Account; onClose: () => void }) {
   const { t, money } = usePrefs(); const { source, run, flash } = useData();
   const [tab, setTab] = useState<'balance' | 'details'>('balance');
-  const [target, setTarget] = useState(a.balanceMinor < 0 ? '-' + minorToInput(a.balanceMinor) : minorToInput(a.balanceMinor));
-  const [note, setNote] = useState('');
   const [name, setName] = useState(a.name); const [type, setType] = useState(a.type);
   const [last4, setLast4] = useState(a.last4 ?? ''); const [acct, setAcct] = useState(a.accountLast4 ?? '');
   const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [archiving, setArchiving] = useState(false);
-  const clientId = useMemo(() => crypto.randomUUID(), []);
-  const targetMinor = parseBalanceToMinor(target);
-  const diff = targetMinor === null ? null : targetMinor - a.balanceMinor;
-
-  async function saveBalance(e: React.FormEvent) {
-    e.preventDefault(); if (targetMinor === null) return setErr(t('invalidAmount')); if (diff === 0) return onClose();
-    setBusy(true); const r = await run(() => source.setBalance(a.id, targetMinor, note.trim(), clientId)); setBusy(false);
-    if (r.ok) { flash(t('balanceUpdated')); onClose(); }
-  }
   async function saveDetails(e: React.FormEvent) {
     e.preventDefault(); if (!name.trim()) return setErr(t('accName'));
     if ((last4 && last4.length !== 4) || (acct && acct.length !== 4)) return setErr(t('last4'));
@@ -126,19 +156,7 @@ function ManageAccount({ account: a, onClose }: { account: Account; onClose: () 
   return (
     <Sheet title={a.name} onClose={onClose}>
       <div role="tablist" className="mb-4 flex gap-1 rounded-2xl bg-surface2 p-1">{tabBtn('balance', t('balanceTab'))}{tabBtn('details', t('details'))}</div>
-      {tab === 'balance' ? (
-        <form onSubmit={saveBalance} noValidate>
-          <div className="mb-4 flex items-center justify-between rounded-2xl bg-mint p-4">
-            <span className="text-sm text-muted">{t('currentBalance')}</span>
-            <span className={`num text-lg font-bold ${a.balanceMinor < 0 ? 'text-neg' : ''}`} dir="ltr">{money(a.balanceMinor, a.currency)}</span></div>
-          <Field label={`${t('newBalance')} (${a.currency})`}><input className="field num text-xl font-bold" name="new-balance" autoComplete="off" inputMode="decimal" dir="ltr" value={target} onChange={(e) => { setTarget(e.target.value); setErr(null); }} /></Field>
-          <p aria-live="polite" className="-mt-1 mb-3 flex items-start gap-2 text-sm text-muted"><Scale size={16} aria-hidden className="mt-0.5 shrink-0" />
-            <span>{diff === null ? '' : diff === 0 ? t('diffNone') : t(diff > 0 ? 'diffUp' : 'diffDown').replace('{x}', money(Math.abs(diff), a.currency))}</span></p>
-          <Field label={t('adjustNote')}><input className="field" name="note" autoComplete="off" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-          {err && <p role="alert" className="mb-3 text-sm font-medium text-neg">{err}</p>}
-          <div className="flex gap-2"><button className="btn btn-primary flex-1" disabled={busy || diff === null || diff === 0}>{busy ? t('saving') : t('setBalance')}</button><button type="button" className="btn btn-ghost" onClick={onClose}>{t('cancel')}</button></div>
-        </form>
-      ) : (
+      {tab === 'balance' ? <BalanceForm account={a} onDone={onClose} onCancel={onClose} /> : (
         <form onSubmit={saveDetails} noValidate>
           <Field label={t('accName')}><input className="field" name="account-name" autoComplete="off" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t('accType')}><select className="field" value={type} onChange={(e) => setType(e.target.value)}>{TYPES.map((x) => <option key={x} value={x}>{t(x)}</option>)}</select></Field>
