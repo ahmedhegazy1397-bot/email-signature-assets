@@ -25,3 +25,8 @@ Estimated additional operating cost: **0** (org is on the Free plan; project `mi
 - Implemented, tested in demo mode only (headless Chrome, 390px, light + dark): swipe a transaction left or right to reveal Edit / Delete (delete keeps a confirmation sheet; tap still opens the edit screen), visual category picker, centre + button in the tab bar (no longer covers amounts), More hub linking Accounts / Goals / Review, privacy switch, named success/error toasts, goal delete confirmation sheet (no native `confirm()`), per-day spending totals, search clear + distinct no-results state.
 - Fixed: custom component CSS moved into `@layer components` so Tailwind utilities can override it (search icon overlapped placeholder).
 - Not tried on real data. Real-iPhone swipe feel: unverified. Not deployed (Cloudflare Pages upload needs a token).
+
+## Accounts, balance correction, more SMS formats (2026-12-14/15)
+- Implemented + tested (vitest 143 + web 14; PGlite DB tests D24-D25): parser handles salary/cash deposits, incoming/outgoing transfers, bill payments, bank fees, Egyptian debit/credit wording; messages are matched to an account by card OR account digits; own transfers and card repayments between two known accounts post both legs; "set balance" records an adjustment (not income/spending); accounts can be edited and hidden.
+- Applied to live project `mizan` (migration 20261214000008), `ingest` Edge Function v4 deployed, web deployed to Pages (deployment e48e2da7) via `scripts/build-worker.mjs`. Verified on the live site in demo mode only.
+- New formats are synthetic (modelled on real Al Rajhi layout): unverified against real deposit/transfer/bill messages.
