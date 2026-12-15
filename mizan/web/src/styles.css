@@ -77,3 +77,4 @@ body { margin: 0; touch-action: manipulation; color: var(--ink); background: var
 @media (prefers-reduced-motion: reduce) { .swipe-content.animating, .switch, .switch::after { transition: none; } .nudge-first > li:first-child .swipe-content { animation: none !important; } }
 /* Dark theme: brand/danger fills are light, so text on them must be dark for contrast. */
 [data-theme="dark"] .swipe-btn, [data-theme="dark"] .btn-danger-solid, [data-theme="dark"] .fab { color: var(--bg); }
+.ptr-icon[data-armed="1"] { color: var(--brand); }

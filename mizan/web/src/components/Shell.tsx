@@ -34,7 +34,7 @@ export function Shell({ path, onAdd, children }: { path: string; onAdd: () => vo
         </nav>
         <button className="btn btn-primary mt-3" onClick={onAdd}><Plus size={18} />{t('addTx')}</button>
       </aside>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1" data-ptr-content>
         {source.mode === 'demo' && <div className="safe-t bg-gold px-4 pb-2 text-center text-sm font-bold text-black" role="status">{t('demoBanner')}</div>}
         {!online && <div className="bg-warn px-4 py-2 text-center text-sm font-medium text-white" role="status">{t('offline')}</div>}
         <header className={`flex items-center justify-between px-4 pb-1 md:px-0 ${source.mode === 'demo' ? 'pt-3' : 'safe-t'}`}>
